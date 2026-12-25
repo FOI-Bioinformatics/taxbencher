@@ -329,6 +329,8 @@ def test_direct_mode_reports_all_shares_of_the_total_input(converter, taxonomy_d
     (20, 50, 30, [50, 20, 30, 0]),
     (100, 40, 60, [40, 0, 60, 0]),    # taxid 0 also holds unmappable rows and says nothing about the free part
     (100, 60, 40, [60, 0, 40, 0]),
+    (60, 40, 60, [40, 0, 60, 0]),     # 60 cannot be part of a taxon of 40, whatever taxid 0 holds
+    (30, 40, 60, [40, 0, 60, 0]),
     (100, 40, 50, [40, 10, 50, 0]),
 ])
 def test_clade_mode_keeps_unresolved_top_level_in_the_denominator(converter, taxonomy_dir, tmp_path, taxid0,
@@ -373,6 +375,12 @@ def test_clade_mode_abundance_above_the_reported_ranks(converter, taxonomy_dir, 
     sums, qc = convert_qc(converter, tmp_path, rows, taxdump=taxonomy_dir, abundance_mode="clade")
     assert qc == pytest.approx([90, 0, 0, 10])
     assert sums["superkingdom"] == pytest.approx(100.0)
+
+
+def test_clade_mode_certain_unresolved_share_applies_to_the_limit(converter, taxonomy_dir, tmp_path):
+    src = write_counts(tmp_path / "in.tsv", [(0, 60 * M), (2, 40 * M), (UNKNOWN, 60 * M)])
+    with pytest.raises(RuntimeError, match=r"60\.0 %"):
+        convert(converter, tmp_path, src, taxdump=taxonomy_dir, abundance_mode="clade")
 
 
 def test_clade_mode_two_unresolved_top_level_taxa_and_inflated_taxid0(converter, taxonomy_dir, tmp_path):
@@ -438,8 +446,8 @@ def test_clade_mode_known_unresolved_parent_of_placed_taxa(converter, taxonomy_d
     (40, 60, 0, 60, 60),              # a listed root
 ])
 def test_free_part_on_the_metaphlan_scale(converter, placed, above, taxid0, unresolved, free):
-    result, tolerance = converter.free_part(placed * M, above * M, taxid0 * M, unresolved * M)
-    assert result == pytest.approx(free * M) and tolerance == pytest.approx(0.01 * M)
+    result, room, tolerance = converter.free_part(placed * M, above * M, taxid0 * M, unresolved * M)
+    assert result == pytest.approx(free * M) and room == pytest.approx(60 * M) and tolerance == pytest.approx(0.01 * M)
 
 
 def test_free_part_on_another_scale(converter):
@@ -450,9 +458,10 @@ def test_free_part_on_another_scale(converter):
 @pytest.mark.parametrize("values, free, expected", [
     ([], 60, 0), ([60], 60, 60), ([30, 30], 60, 60), ([60, 60, 60], 60, 60),
     ([30, 20], 60, 0), ([50, 50], 60, 50), ([70], 60, 60), ([5], 0, 0),
+    ([50], 0, 50), ([50], 20, 50), ([70], 0, 60),
 ])
 def test_estimate_outside(converter, values, free, expected):
-    assert converter.estimate_outside(values, free, tolerance=0.01, placed_max=40, orphans=0) == expected
+    assert converter.estimate_outside(values, free, room=60, tolerance=0.01, placed_max=40, orphans=0) == expected
 
 
 @pytest.mark.parametrize("unknown, limit, share", [(2, 0.01, "0.02 %"), (5001, 50, "50.01 %")])

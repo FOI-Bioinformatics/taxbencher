@@ -268,10 +268,10 @@ def known_outside(unresolved: Dict[int, float], placed: Dict[int, Tuple[float, L
     return outside
 
 
-def free_part(placed_top: float, above_ranks: float, unclassified: float, unresolved_sum: float) -> Tuple[float, float]:
+def free_part(placed_top: float, above_ranks: float, unclassified: float, unresolved_sum: float) -> Tuple[float, float, float]:
     """
-    Clade mode: part of the total that neither the placed taxa nor taxid 0 account for, and the
-    tolerance for comparisons with it.
+    Clade mode: part of the total that neither the placed taxa nor taxid 0 account for, the part that the
+    placed taxa alone leave, and the tolerance for comparisons with them.
 
     The total is 1e8 for MetaPhlAn profiles. A taxid 0 larger than what the placed taxa leave also holds
     rows without a taxonomy ID and carries no information, so it is ignored. If all values together do not
@@ -283,26 +283,29 @@ def free_part(placed_top: float, above_ranks: float, unclassified: float, unreso
     if placed_top <= CLADE_MODE_TOTAL + tolerance and known + unresolved_sum >= CLADE_MODE_TOTAL - tolerance:
         remainder = max(0.0, CLADE_MODE_TOTAL - placed_top)
         if unclassified > remainder + tolerance:
-            return remainder, tolerance
-        return max(0.0, remainder - unclassified), tolerance
-    return (above_ranks if above_ranks > 0 else float("inf")), known * CLADE_MODE_TOLERANCE
+            return remainder, remainder, tolerance
+        return max(0.0, remainder - unclassified), remainder, tolerance
+    room = above_ranks if above_ranks > 0 else float("inf")
+    return room, room, known * CLADE_MODE_TOLERANCE
 
 
-def estimate_outside(values: List[float], free: float, tolerance: float, placed_max: float, orphans: float) -> float:
+def estimate_outside(values: List[float], free: float, room: float, tolerance: float, placed_max: float,
+                     orphans: float) -> float:
     """
     Clade mode: estimated abundance outside the placed taxa of unresolved taxa with unknown ancestors.
 
     It is the free part, if the values explain it: their sum, or their sum with equal values (a taxon and
     its only child) counted once, equals it. Otherwise it is a lower bound: a value larger than every
     placed taxon cannot be part of one, but may include placed taxa whose top level is not listed
-    (``orphans``).
+    (``orphans``). This holds whatever taxid 0 contains, so it is limited only by what the placed taxa
+    leave (``room``).
     """
-    if not values or free <= tolerance:
+    if not values:
         return 0.0
-    if any(abs(total - free) <= tolerance for total in (sum(values), sum(set(values)))):
+    if free > tolerance and any(abs(total - free) <= tolerance for total in (sum(values), sum(set(values)))):
         return free
     lower = max(0.0, max(values) - orphans) if max(values) > placed_max else 0.0
-    return min(lower, free)
+    return min(lower, room)
 
 
 def format_share(pct: float, limit: float) -> str:
@@ -472,14 +475,16 @@ def convert_taxpasta_to_bioboxes(
         placed_ids = set(placed_values) | {t for t, _, lineage in resolved if lineage.taxids[-1] in placed_values}
         known = known_outside(unresolved, placed_values, placed_ids, ancestors)
         unknown_values = [value for taxid, value in unresolved.items() if taxid not in ancestors]
-        free, tolerance = free_part(used, above_ranks, unclassified, sum(unresolved.values()))
-        free = max(0.0, free - known)
-        unresolved_count = known + estimate_outside(
-            unknown_values, free, tolerance,
+        free, room, tolerance = free_part(used, above_ranks, unclassified, sum(unresolved.values()))
+        free, room = max(0.0, free - known), max(0.0, room - known)
+        estimated = estimate_outside(
+            unknown_values, free, room, tolerance,
             placed_max=max((value for value, _ in placed_values.values()), default=0.0),
             orphans=max(0.0, used - top_level_total),
         )
-        unresolved_upper = max(unresolved_count, known + min(free, sum(unknown_values)))
+        unresolved_count = known + estimated
+        # an estimate above the free part shows that taxid 0 holds abundance of unresolved taxa
+        unresolved_upper = known + min(room if estimated > free else free, sum(unknown_values))
 
         def unclassified_part(outside: float) -> float:
             # taxpasta merges MetaPhlAn 4 rows it cannot map to a taxid (t__SGB...) into taxid 0

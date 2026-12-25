@@ -109,7 +109,8 @@ add up to 100:
   - The free part of the total (100 %) is what the taxa in the profile and taxonomy ID 0 leave. If taxonomy ID 0 is larger
     than what the taxa leave, it also holds rows without a taxonomy ID (common with MetaPhlAn 4) and is ignored here.
   - If the unresolved values add up to the free part (equal values counted once or separately), all of it is unresolved.
-  - Otherwise only an unresolved taxon with a larger value than every taxon in the profile is counted, up to the free part.
+  - Otherwise only an unresolved taxon with a larger value than every taxon in the profile is counted, because it cannot
+    be part of one of them. This applies whatever taxonomy ID 0 holds.
 
   The conversion log (`.command.err` in the work directory of the task) then gives the possible range. The abundance may
   be underestimated, for example when an unresolved phylum has several unresolved classes and a resolved phylum is
