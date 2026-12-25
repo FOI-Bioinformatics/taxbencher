@@ -320,6 +320,31 @@ def test_incomplete_classifiers_without_common_sample_tie(summariser, tmp_path, 
     assert metric_rows(ranking, "L1 norm error")["rank_position"].to_dict() == {"C": 1, "A": 2, "B": 2}
 
 
+def test_empty_classifier_does_not_remove_the_tie_break_of_the_others(summariser, tmp_path, monkeypatch):
+    # A lacks s1, B lacks s2 and D has no value: A and B are ordered by s3, the sample they share
+    ranking = ranking_for(summariser, tmp_path, monkeypatch, l1_samples(
+        {"A": [NAN, .01, .6], "B": [.9, NAN, .2], "C": [.5, .5, .5], "D": [NAN, NAN, NAN]}))
+    assert metric_rows(ranking, "L1 norm error")["rank_position"].to_dict() == {"C": 1, "B": 2, "A": 3, "D": 4}
+
+
+def test_equal_means_tie_despite_rounding_errors(summariser, tmp_path, monkeypatch):
+    # (.1 + .2 + .3) / 3 and (.3 + .2 + .1) / 3 differ in the last bit
+    assert (.1 + .2 + .3) / 3 != (.3 + .2 + .1) / 3
+    ranking = ranking_for(summariser, tmp_path, monkeypatch, l1_samples({"A": [.1, .2, .3], "B": [.3, .2, .1]}))
+    assert set(metric_rows(ranking, "L1 norm error")["rank_position"]) == {1}
+    assert set(metric_rows(ranking, "Overall (mean rank)")["rank_position"]) == {1}
+
+
+def test_equal_mean_ranks_tie_despite_rounding_errors(summariser):
+    # the stored mean ranks are compared after rounding, as the metric means are
+    ranking = pd.DataFrame({"classifier": ["A", "B", "C"] * 2, "metric": ["x"] * 3 + ["y"] * 3, "rank": "species",
+                            "mean": 0.0, "n_missing": 0, "n_samples_ranked": 1, "comparable": "yes",
+                            "rank_position": [.1 + .2, .3, 3, .1 + .2, .3, 3], "direction": ""})
+    overall = summariser.overall_rows(ranking, pd.Series(1, index=["A", "B", "C"]), True).set_index("classifier")
+    assert overall["mean"]["A"] != overall["mean"]["B"]
+    assert overall["rank_position"].to_dict() == {"A": 1, "B": 1, "C": 3}
+
+
 def test_metric_without_any_value_is_not_ranked(summariser, tmp_path, monkeypatch):
     def row(f1):
         return {"Completeness": f1, "F1 score": f1, "Purity": NAN}

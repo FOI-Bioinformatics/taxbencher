@@ -28,8 +28,9 @@ that metric, so that predicting nothing never looks better than predicting somet
 Means over different sets of samples are not comparable, so the ranking uses only the shared samples,
 those in which every classifier has results at the summary rank. Per metric, shared samples in which no
 classifier has a value are left out. Classifiers with a value in every remaining sample are ranked first, by
-their mean. The others follow, ordered by the number of samples they lack and then by their mean over the
-samples in which all of them have a value; they get no mean. A metric without any value is not ranked
+their mean. The others follow, ordered by the number of samples they lack; those lacking the same number are
+ordered by their mean over the samples in which all of these have a value. They get no mean. Scores that agree
+to 12 decimals tie. A metric without any value is not ranked
 (``comparable`` = no) and does not enter the overall rank. If there is no shared sample, every classifier is
 ranked on its own samples, ``comparable`` is set to no and a warning is logged. ``_summary.tsv`` and the
 MultiQC files use all samples.
@@ -154,13 +155,18 @@ def shared_samples(data: pd.DataFrame, rank: Optional[str] = None) -> List[str]:
     return sorted(sample for sample, found in present.items() if found == classifiers)
 
 
+SCORE_DECIMALS = 12  # scores are compared to this precision
+
 RANKING_COLUMNS = ["classifier", "metric", "rank", "mean", "n_missing", "n_samples_ranked", "comparable",
                    "rank_position", "direction"]
 
 
 def positions(tier: pd.Series, score: pd.Series) -> pd.Series:
-    """Competition ranking (1 = best) by tier, then score; a missing score sorts last within its tier."""
-    keys = list(zip(tier, score.fillna(float("inf"))))
+    """Competition ranking (1 = best) by tier, then score; a missing score sorts last within its tier.
+
+    Scores are rounded, so that means of the same values in another order tie.
+    """
+    keys = list(zip(tier, score.round(SCORE_DECIMALS).fillna(float("inf"))))
     return pd.Series([1 + sum(other < key for other in keys) for key in keys], index=tier.index, dtype="Int64")
 
 
@@ -168,8 +174,8 @@ def shared_metric_stats(values: pd.DataFrame, ascending: bool) -> pd.DataFrame:
     """Statistics of one metric over shared samples (``values``: samples x classifiers).
 
     Samples without any value are left out. Complete classifiers form tier 0 and are ordered by mean.
-    The others are ordered by the number of samples they lack, then by the mean over the samples in
-    which all of them have a value, and get no mean.
+    The others are ordered by the number of samples they lack; those lacking the same number are ordered
+    by the mean over the samples in which all of these have a value. They get no mean.
     """
     support = values[values.notna().any(axis=1)]
     n_missing = support.isna().sum()
@@ -177,7 +183,8 @@ def shared_metric_stats(values: pd.DataFrame, ascending: bool) -> pd.DataFrame:
     mean = support.mean()
     mean[incomplete] = float("nan")
     order = mean.copy()
-    order[incomplete] = support.loc[support[incomplete].notna().all(axis=1), incomplete].mean()
+    for _, group in n_missing[incomplete].groupby(n_missing[incomplete]):
+        order[group.index] = support.loc[support[group.index].notna().all(axis=1), group.index].mean()
     stats = pd.DataFrame({"mean": mean, "n_missing": n_missing, "n_samples_ranked": len(support)})
     stats["rank_position"] = positions(n_missing, order if ascending else -order) if len(support) else pd.NA
     return stats
@@ -208,7 +215,7 @@ def overall_rows(ranking: pd.DataFrame, n_samples: pd.Series, comparable: bool) 
     overall["n_missing"] = grouped["n_missing"].sum().values
     overall["n_samples_ranked"] = n_samples.reindex(overall["classifier"]).values
     overall["comparable"] = "yes" if comparable and ranked else "no"
-    overall["rank_position"] = overall["mean"].rank(method="min").astype("Int64")
+    overall["rank_position"] = overall["mean"].round(SCORE_DECIMALS).rank(method="min").astype("Int64")
     overall["direction"] = "lower is better"
     return overall[ranking.columns]
 
