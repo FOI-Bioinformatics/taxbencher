@@ -163,7 +163,7 @@ converted classifier profiles.
 #### Metrics table (`*_metrics_wide.tsv`)
 
 OPAL writes metrics in a long format (`tool, rank, metric, sample, value`). This table pivots them to one row
-per `tool` (label) and `rank`, with the samplesheet `classifier` in its own column and one column per metric (Completeness, Purity, F1 score, L1 norm error, Bray-Curtis
+per `tool` (label) and `rank`, with the samplesheet `classifier` (with `_<variant>`, if given) in its own column and one column per metric (Completeness, Purity, F1 score, L1 norm error, Bray-Curtis
 distance, Shannon diversity, True/False positives, False negatives, Taxon counts, ...). Rank independent
 metrics (weighted and unweighted UniFrac) are repeated on every rank row of a tool.
 
@@ -212,8 +212,9 @@ and classifier, the full metrics table and a TP/FP/FN summary per classifier and
 **Description:**
 
 Aggregates the per-sample metric tables of all samples, pooling profiles by the samplesheet `classifier`
-column (labels are unique per profile, so they cannot be used to pool samples). If a classifier appears more
-than once in a sample (e.g. two databases), its labels are kept apart instead. `n_missing` counts samples in
+column, followed by `_<variant>` when the `variant` column is set (labels are unique per profile, so they cannot
+be used to pool samples). If such a name appears more than once in a sample (e.g. two databases without a
+`variant`), its labels are kept apart instead and a warning is logged. `n_missing` counts samples in
 which OPAL reported no value (e.g. no prediction at that rank; a missing F1 score with a reported
 Completeness counts as 0). With one sample the summary equals that sample's values. If the summary rank is
 absent from the results, the lowest available rank is used. The ranking uses Completeness, Purity, F1 score, L1 norm error, Bray-Curtis distance, weighted UniFrac

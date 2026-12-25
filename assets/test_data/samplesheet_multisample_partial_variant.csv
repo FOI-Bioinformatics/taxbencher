@@ -1,0 +1,7 @@
+sample_id,label,classifier,variant,taxpasta_file,taxonomy_db
+sA,sA_kraken2,kraken2,,assets/test_data/taxpasta/realistic_kraken2.tsv,NCBI
+sA,sA_kraken2_dbB,kraken2,dbB,assets/test_data/taxpasta/realistic_centrifuge.tsv,NCBI
+sA,sA_metaphlan,metaphlan,,assets/test_data/taxpasta/realistic_metaphlan.tsv,NCBI
+sB,sB_kraken2,kraken2,,assets/test_data/taxpasta/realistic_kraken2.tsv,NCBI
+sB,sB_kraken2_dbB,kraken2,dbB,assets/test_data/taxpasta/realistic_centrifuge.tsv,NCBI
+sB,sB_metaphlan,metaphlan,,assets/test_data/taxpasta/realistic_metaphlan.tsv,NCBI

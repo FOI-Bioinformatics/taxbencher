@@ -94,6 +94,8 @@ directory, then the launch directory; absolute paths and remote URIs (`s3://`, `
 
 ## Column Specifications
 
+Values of `sample_id`, `label`, `classifier` and `variant` must not start with `-`.
+
 ### Required Columns
 
 1. **sample_id** (string, no spaces, commas or pipes)
@@ -116,7 +118,12 @@ directory, then the launch directory; absolute paths and remote URIs (`s3://`, `
 
 ### Optional Columns
 
-5. **taxonomy_db** (string, default: `NCBI`)
+5. **variant** (string; letters, digits, `.`, `_` and `-` only; not a bare number: `db2`, not `2`)
+   - Database or setting of the profiler, e.g. `dbA`. The cross-sample summary pools rows under
+     `<classifier>_<variant>`, or `<classifier>` when empty
+   - Does not affect the profiler or the abundance mode
+
+6. **taxonomy_db** (string, default: `NCBI`)
    - Taxonomy database used by the profiler
    - Options: `NCBI`, `GTDB`
    - `NCBI` profiles get their lineages from the NCBI taxdump (`--taxdump`, read with taxopy); `GTDB`

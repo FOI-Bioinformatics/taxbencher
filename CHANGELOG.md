@@ -5,6 +5,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## v1.6.0dev - unreleased
 
+### Added
+
+- Optional samplesheet column `variant` (e.g. a database). The cross-sample summary pools profiles under
+  `<classifier>_<variant>`, so that two databases of one classifier are each summarised over samples. A warning is
+  logged when a classifier is listed more than once in a sample without it. The profiler and abundance mode are
+  still derived from `classifier`.
+- `test_multisample` profile (two samples) and `tests/multisample.nf.test`.
 ### Changed
 
 - Version bumped to 1.6.0dev after the 1.5.0 release.
@@ -17,6 +24,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - When a taxdump is available, `taxpasta_to_bioboxes.py` also uses it for NCBI profiles with lineage columns, so
   that merged IDs are translated as in the other profiles. The lineage columns are used for IDs absent from the
   taxdump, with a warning. GTDB profiles and runs without a taxdump are unchanged.
+- `sample_id`, `label`, `classifier` and `variant` values may not start with `-`, which a task script could read as
+  a command line option.
+- `bin/regenerate_test_fixtures.sh` stops before changing any fixture when `opal.py` is not available.
 - `fix_gold_standard.py` writes a blank line between the sample blocks of a multi-sample file, no longer after the last.
 
 ### Fixed

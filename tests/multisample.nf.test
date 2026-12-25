@@ -1,0 +1,54 @@
+nextflow_pipeline {
+
+    name "Test pooling of classifier variants over samples"
+    script "../main.nf"
+    tag "pipeline"
+    config "../conf/test_multisample.config"
+
+    test("two samples are pooled per classifier variant") {
+
+        when {
+            params {
+                outdir = "$outputDir"
+            }
+        }
+
+        then {
+            assert workflow.success
+            def lines = path("$outputDir/benchmark_summary/benchmark_summary.tsv").readLines()
+            def header = lines[0].split('\t').toList()
+            def species = lines.drop(1)
+                .collect { line -> [header, line.split('\t', -1).toList()].transpose().collectEntries() }
+                .findAll { row -> row.rank == 'species' && row.metric == 'Completeness' }
+            assertAll(
+                { assert species.collect { row -> row.classifier }.toSet() == ['kraken2_dbA', 'kraken2_dbB', 'metaphlan'] as Set },
+                { assert species.every { row -> row.n_samples == '2' } },
+                // pipeline versions.yml file, without the Nextflow version
+                { assert snapshot(removeNextflowVersion("$outputDir/pipeline_info/taxbencher_software_mqc_versions.yml")).match() }
+            )
+        }
+    }
+
+    test("rows without a variant keep the classifier name") {
+
+        when {
+            params {
+                outdir = "$outputDir"
+                input  = "$projectDir/assets/test_data/samplesheet_multisample_partial_variant.csv"
+            }
+        }
+
+        then {
+            assert workflow.success
+            def lines = path("$outputDir/benchmark_summary/benchmark_summary.tsv").readLines()
+            def header = lines[0].split('\t').toList()
+            def species = lines.drop(1)
+                .collect { line -> [header, line.split('\t', -1).toList()].transpose().collectEntries() }
+                .findAll { row -> row.rank == 'species' && row.metric == 'Completeness' }
+            assertAll(
+                { assert species.collect { row -> row.classifier }.toSet() == ['kraken2', 'kraken2_dbB', 'metaphlan'] as Set },
+                { assert species.every { row -> row.n_samples == '2' } }
+            )
+        }
+    }
+}

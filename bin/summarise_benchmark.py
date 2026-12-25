@@ -13,10 +13,11 @@ samples of a run and produces:
   * ``<prefix>_f1_by_rank_mqc.tsv`` MultiQC line graph: mean F1 score per classifier across ranks
   * ``<prefix>_l1_by_rank_mqc.tsv`` MultiQC line graph: mean L1 norm error per classifier across ranks
 
-Samples are combined per classifier (the samplesheet ``classifier`` column); the per-sample
-labels (``tool``) are unique per samplesheet row and only identify a classifier within a sample.
-When one sample lists the same classifier several times (e.g. two databases), those rows are kept
-apart under their label. Files without a ``classifier`` column fall back to the label.
+Samples are combined per classifier: the samplesheet ``classifier`` column, followed by
+``_<variant>`` when the ``variant`` column is set. The per-sample labels (``tool``) are unique per
+samplesheet row and only identify a classifier within a sample. When one sample lists the same
+name several times (e.g. two databases without a ``variant``), those rows are kept apart under
+their label and a warning is logged. Files without a ``classifier`` column fall back to the label.
 
 OPAL writes no F1 score when a classifier predicts nothing at a rank (precision is undefined);
 F1 is then counted as 0. Other metrics that are missing for an evaluated classifier (Purity,
@@ -94,6 +95,9 @@ def load_metrics(files: List[Path]) -> pd.DataFrame:
     data = data[data["tool"] != GOLD_STANDARD_LABEL].copy()
     # A classifier listed several times within one sample cannot be pooled with itself
     repeated = data.groupby(["sample", "classifier", "rank"])["tool"].transform("nunique") > 1
+    for classifier in sorted(data.loc[repeated, "classifier"].unique()):
+        log(f"WARNING: classifier '{classifier}' is listed more than once in a sample; those rows are reported "
+            "by label and not pooled over samples. Set the samplesheet 'variant' column to pool them.")
     data.loc[repeated, "classifier"] = data.loc[repeated, "tool"]
     # OPAL writes no F1 score when nothing is predicted at a rank (recall is still reported)
     if {"F1 score", "Completeness"}.issubset(data.columns):

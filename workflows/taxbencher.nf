@@ -172,7 +172,12 @@ workflow TAXBENCHER {
     // Labels and files are kept in the same order so OPAL's -l matches the file list.
     //
     def ch_bioboxes_per_sample = TAXPASTA_TO_BIOBOXES.out.bioboxes
-        .map { meta, bioboxes -> [meta.sample_id, meta.label, meta.classifier, bioboxes] }
+        .map { meta, bioboxes ->
+            // Name under which BENCHMARK_SUMMARY pools samples; an empty variant cell is [] or null.
+            // meta.classifier is left as it is, since the profiler and abundance mode are derived from it.
+            def pooled_name = meta.variant ? "${meta.classifier}_${meta.variant}".toString() : meta.classifier
+            [meta.sample_id, meta.label, pooled_name, bioboxes]
+        }
         .groupTuple()
         .map { sample_id, labels, classifiers, bioboxes_files ->
             def order = (0..<labels.size()).toList().sort { index -> labels[index] }
@@ -183,7 +188,7 @@ workflow TAXBENCHER {
                 id: sample_id,
                 sample_id: sample_id,
                 labels: sorted_labels.join(','),
-                // samplesheet classifier per label: BENCHMARK_SUMMARY pools samples by classifier
+                // classifier (with variant, if given) per label: BENCHMARK_SUMMARY pools samples by this name
                 classifiers: sorted_classifiers.join(','),
                 num_classifiers: sorted_labels.size()
             ]

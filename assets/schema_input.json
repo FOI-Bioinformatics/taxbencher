@@ -9,21 +9,27 @@
         "properties": {
             "sample_id": {
                 "type": "string",
-                "pattern": "^[A-Za-z0-9._-]+$",
-                "errorMessage": "Sample ID (biological sample identifier, must match a @SampleID in the gold standard) must be provided and may only contain letters, digits, '.', '_' and '-'",
+                "pattern": "^[A-Za-z0-9._][A-Za-z0-9._-]*$",
+                "errorMessage": "Sample ID (biological sample identifier, must match a @SampleID in the gold standard) must be provided and may only contain letters, digits, '.', '_' and '-', and must not start with '-'",
                 "meta": ["sample_id"]
             },
             "label": {
                 "type": "string",
-                "pattern": "^[A-Za-z0-9._-]+$",
-                "errorMessage": "Label (unique identifier for this taxonomic profile) must be provided and may only contain letters, digits, '.', '_' and '-'",
+                "pattern": "^[A-Za-z0-9._][A-Za-z0-9._-]*$",
+                "errorMessage": "Label (unique identifier for this taxonomic profile) must be provided and may only contain letters, digits, '.', '_' and '-', and must not start with '-'",
                 "meta": ["id", "label"]
             },
             "classifier": {
                 "type": "string",
-                "pattern": "^[A-Za-z0-9._-]+$",
-                "errorMessage": "Classifier name must be provided and may only contain letters, digits, '.', '_' and '-' (use taxpasta profiler names for raw outputs: bracken, centrifuge, diamond, ganon, kaiju, kmcp, kraken2, krakenuniq, megan6, metaphlan, motus)",
+                "pattern": "^[A-Za-z0-9._][A-Za-z0-9._-]*$",
+                "errorMessage": "Classifier name must be provided and may only contain letters, digits, '.', '_' and '-', and must not start with '-' (use taxpasta profiler names for raw outputs: bracken, centrifuge, diamond, ganon, kaiju, kmcp, kraken2, krakenuniq, megan6, metaphlan, motus)",
                 "meta": ["classifier"]
+            },
+            "variant": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9._][A-Za-z0-9._-]*$",
+                "errorMessage": "Variant may only contain letters, digits, '.', '_' and '-', must not start with '-' and must not be a bare number (write e.g. 'db2', not '2')",
+                "meta": ["variant"]
             },
             "taxpasta_file": {
                 "type": "string",

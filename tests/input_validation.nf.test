@@ -24,6 +24,24 @@ nextflow_pipeline {
         }
     }
 
+    test("rejects a value that starts with a hyphen") {
+
+        when {
+            params {
+                outdir = "$outputDir"
+                input  = "$projectDir/assets/test_data/samplesheet_bad_leading_dash.csv"
+            }
+        }
+
+        then {
+            def log_text = (workflow.stdout + workflow.stderr).join('\n')
+            assertAll(
+                { assert workflow.failed },
+                { assert log_text.contains('Variant may only contain') }
+            )
+        }
+    }
+
     test("rejects GTDB with raw input") {
 
         when {

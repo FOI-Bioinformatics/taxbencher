@@ -46,11 +46,12 @@
 
 ### Test Profiles
 
-Three test profiles are available for validating your setup; all run offline against a reduced, pinned NCBI taxonomy:
+Four test profiles are available for validating your setup; all run offline against a reduced, pinned NCBI taxonomy:
 
 - **`test`**: Three pre-standardised taxpasta profiles of one sample
 - **`test_raw`**: Raw Kraken2, Centrifuge and MetaPhlAn outputs that are standardised by the pipeline
 - **`test_realistic`**: Larger profiles (~50 taxa including strains, 3 classifiers)
+- **`test_multisample`**: Two samples, with two variants of one classifier pooled across samples
 
 ```bash
 nextflow run FOI-Bioinformatics/taxbencher -profile test,docker --outdir results_test
@@ -74,6 +75,7 @@ Each row represents a taxpasta profile from a specific classifier.
 - **sample_id**: Biological sample identifier (groups profiles from the same biological sample)
 - **label**: Unique identifier for this taxonomic profile
 - **classifier**: Taxonomic classifier tool name
+- **variant**: Database or setting of the classifier (optional); pooled across samples as `<classifier>_<variant>`
 - **taxpasta_file**: Path to taxpasta profile or raw profiler output
 - **taxonomy_db**: Taxonomy database (optional, default: NCBI)
 

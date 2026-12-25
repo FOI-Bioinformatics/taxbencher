@@ -98,13 +98,21 @@ def test_samples_are_pooled_per_classifier_not_per_label(summariser, tmp_path):
     assert row["n_samples"] == 2 and row["mean"] == pytest.approx(0.6)
 
 
-def test_repeated_classifier_within_a_sample_stays_separate(summariser, tmp_path):
+def test_repeated_classifier_within_a_sample_stays_separate(summariser, tmp_path, capsys):
     df = pd.concat([labelled_wide("s1", ["kraken2"], [(0.8, 0.4)]),
                     labelled_wide("s1", ["kraken2"], [(0.6, 0.8)]).assign(tool="s1_kraken2_db2")])
     f = tmp_path / "s1_metrics_wide.tsv"
     df.to_csv(f, sep="\t", index=False)
     summary = summariser.summarise(summariser.load_metrics([f]))
     assert set(summary["classifier"]) == {"s1_kraken2", "s1_kraken2_db2"}
+    warnings = [line for line in capsys.readouterr().err.splitlines() if "WARNING" in line]
+    assert len(warnings) == 1       # once per classifier, not per sample or rank
+    assert "'kraken2'" in warnings[0] and "'variant' column" in warnings[0]
+
+
+def test_no_warning_without_repeated_classifiers(summariser, wide_files, capsys):
+    summariser.load_metrics(wide_files)
+    assert "WARNING" not in capsys.readouterr().err
 
 
 def test_missing_opal_values_count_as_zero_f1_and_rank_last(summariser, tmp_path):

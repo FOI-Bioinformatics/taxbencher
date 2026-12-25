@@ -17,7 +17,7 @@ Taxbencher is designed to evaluate taxonomic classification tools using standard
 
 ## Samplesheet input
 
-You will need to create a samplesheet with information about the taxonomic profiles you would like to benchmark before running the pipeline. Use the `--input` parameter to specify its location. It must be a comma-separated file with 4 columns and a header row.
+You will need to create a samplesheet with information about the taxonomic profiles you would like to benchmark before running the pipeline. Use the `--input` parameter to specify its location. It must be a comma-separated file with at least the 4 required columns and a header row.
 
 ```bash
 --input '[path to samplesheet file]'
@@ -25,13 +25,15 @@ You will need to create a samplesheet with information about the taxonomic profi
 
 ### Samplesheet format
 
-The samplesheet has the following required columns:
+The samplesheet has the following columns. Values of `sample_id`, `label`, `classifier` and `variant` must not start
+with `-`.
 
 | Column           | Description                                                                                                                                                                                                                                                                                                                                                        |
 | ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `sample_id`      | Biological sample identifier. Profiles with the same sample_id are evaluated together in per-sample OPAL analysis. Letters, digits, `.`, `_` and `-` only.                                                                                                                                                                                                         |
 | `label`          | Unique identifier for this taxonomic profile (e.g. `sample1_kraken2`). Used for distinguishing profiles in reports. Letters, digits, `.`, `_` and `-` only.                                                                                                                                                                                                        |
 | `classifier`     | Name of the taxonomic classifier (e.g., kraken2, metaphlan, centrifuge). Letters, digits, `.`, `_` and `-` only. Raw outputs need a taxpasta profiler name (case is ignored; `metaphlan4` etc. mean `metaphlan`). Used to choose the abundance mode and to pool samples in the cross-sample summary, so use the same name for the same classifier in every sample. |
+| `variant`        | Optional: database or setting of the classifier (e.g. `dbA`). The cross-sample summary pools rows under `<classifier>_<variant>`, or `<classifier>` when empty, so use it when a sample lists one classifier more than once. It does not affect the profiler or the abundance mode. Letters, digits, `.`, `_` and `-` only; not a bare number (`db2`, not `2`).    |
 | `taxpasta_file`  | Path to the taxonomic profile file: taxpasta standardized TSV OR raw profiler output (e.g., .kreport, .report, .profile). Absolute paths and remote URIs are used as given; relative paths are resolved against the samplesheet directory, then the launch directory. See formats below.                                                                           |
 | `taxonomy_db`    | Taxonomy database used (e.g., NCBI, GTDB). Optional, defaults to NCBI.                                                                                                                                                                                                                                                                                             |
 | `abundance_mode` | Optional: `direct` (counts assigned directly to each taxon, e.g. Kraken2) or `clade` (cumulative clade abundances, e.g. MetaPhlAn). Defaults to `clade` for classifiers whose name starts with `metaphlan`, otherwise `direct`.                                                                                                                                    |
@@ -52,6 +54,21 @@ In this example:
 - `sample1` has 3 classifiers → 1 OPAL evaluation comparing kraken2 vs metaphlan vs centrifuge
 - `sample2` has 2 classifiers → 1 OPAL evaluation comparing kraken2 vs metaphlan
 - Each sample_id gets its own comparative analysis report
+
+Two databases of one classifier are told apart with the `variant` column; each is then pooled over samples
+(`kraken2_dbA`, `kraken2_dbB`):
+
+```csv title="samplesheet_variants.csv"
+sample_id,label,classifier,variant,taxpasta_file
+sample1,sample1_kraken2_dbA,kraken2,dbA,/path/to/sample1_kraken2_dbA.tsv
+sample1,sample1_kraken2_dbB,kraken2,dbB,/path/to/sample1_kraken2_dbB.tsv
+sample2,sample2_kraken2_dbA,kraken2,dbA,/path/to/sample2_kraken2_dbA.tsv
+sample2,sample2_kraken2_dbB,kraken2,dbB,/path/to/sample2_kraken2_dbB.tsv
+```
+
+Rows of a classifier without a `variant` form their own group under the classifier name. Avoid a `classifier`
+value that equals another row's `<classifier>_<variant>`, as both are pooled under one name. The
+`test_multisample` profile runs an [example](../assets/test_data/samplesheet_multisample.csv) with two samples.
 
 An [example samplesheet](../assets/test_data/samplesheet_test.csv) has been provided with the pipeline.
 

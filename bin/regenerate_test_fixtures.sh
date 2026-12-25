@@ -14,6 +14,9 @@ WORK=$(mktemp -d)
 trap 'rm -rf "$WORK"' EXIT
 export DISABLE_PANDERA_IMPORT_WARNING=True
 
+# checked first: the OPAL steps below delete and rebuild tracked fixtures
+command -v opal.py > /dev/null || { echo "ERROR: opal.py not found on PATH; no fixture was changed" >&2; exit 1; }
+
 echo "== extracting $TAXDUMP"
 python3 "$BIN/taxbencher_taxonomy.py" extract "$TAXDUMP" "$WORK/taxdump" > /dev/null
 DB="$WORK/taxdump"
@@ -23,6 +26,9 @@ python3 "$BIN/fix_gold_standard.py" -i "$TD/truth/truth_test_sample.tsv"     -o 
 python3 "$BIN/fix_gold_standard.py" -i "$TD/truth/truth_test_sample_raw.tsv" -o "$TD/gold_standard_raw.bioboxes"       --taxdump "$DB" --fill-higher-ranks
 python3 "$BIN/fix_gold_standard.py" -i "$TD/truth/truth_test1.tsv"           -o "$TD/gold_standard_realistic.bioboxes" --taxdump "$DB" --fill-higher-ranks
 python3 "$BIN/fix_gold_standard.py" -i "$TD/truth/truth_lineage.tsv"         -o "$TD/gold_standard_lineage.bioboxes"   --taxdump "$DB" --fill-higher-ranks
+# two samples (sA, sB), each with the composition of the realistic truth
+for sample in sA sB; do sed "s/^@SampleID:.*/@SampleID:$sample/" "$TD/truth/truth_test1.tsv"; echo; done > "$WORK/truth_multisample.tsv"
+python3 "$BIN/fix_gold_standard.py" -i "$WORK/truth_multisample.tsv"        -o "$TD/gold_standard_multisample.bioboxes" --taxdump "$DB" --fill-higher-ranks
 for f in "$TD"/gold_standard*.bioboxes; do python3 "$BIN/validate_bioboxes.py" --strict --quiet "$f" > /dev/null; done
 
 echo "== OPAL_PER_SAMPLE test data"

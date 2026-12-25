@@ -202,6 +202,7 @@ See [docs/development/development-guide.md](docs/development/development-guide.m
 - `test` - Minimal dataset (may trigger OPAL bugs)
 - `test_raw` - Raw profiler outputs
 - `test_realistic` - Larger dataset (recommended for validation)
+- `test_multisample` - Two samples, pooled per classifier variant
 
 ### Running Tests
 
