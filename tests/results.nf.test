@@ -88,9 +88,12 @@ nextflow_pipeline {
         then {
             assert workflow.success
             // taxpasta does not accept the samplesheet spellings Kraken2 and MetaPhlAn4
-            def header = { label -> path("$outputDir/taxpasta_standardise/${label}.taxpasta.tsv").readLines()[0] }
-            assert header('test_sample_kraken2') == 'taxonomy_id\tcount'
-            assert header('test_sample_metaphlan') == 'taxonomy_id\tcount'
+            def lines = { label -> path("$outputDir/taxpasta_standardise/${label}.taxpasta.tsv").readLines() }
+            assert lines('test_sample_kraken2')[0] == 'taxonomy_id\tcount'
+            assert lines('test_sample_metaphlan')[0] == 'taxonomy_id\tcount'
+            // Escherichia: 300 reads in the Kraken2 report; E. coli: 50 % in the MetaPhlAn profile, stored as percent x 1e6
+            assert lines('test_sample_kraken2').contains('561\t300')
+            assert lines('test_sample_metaphlan').contains('562\t50000000')
             // pipeline versions.yml file, without the Nextflow version
             assert snapshot(removeNextflowVersion("$outputDir/pipeline_info/taxbencher_software_mqc_versions.yml")).match()
         }

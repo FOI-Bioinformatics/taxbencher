@@ -45,6 +45,13 @@ runs:
         shard="[]"
         total_shards=0
 
+        # nf-test only warns if a file that a test or module includes does not exist, e.g. after deleting a
+        # module, and may then find no related tests
+        if echo "$nftest_output" | grep -qE "Dependency '.*' not found"; then
+          echo "::error::A file used by the tests was not found, see the warnings of nf-test above."
+          exit 1
+        fi
+
         # Check if there are related tests
         if echo "$nftest_output" | grep -qE 'No tests to execute|Nothing to do'; then
           echo "No related tests found."
