@@ -327,7 +327,8 @@ def test_direct_mode_reports_all_shares_of_the_total_input(converter, taxonomy_d
     (0, 40, 60, [40, 0, 60, 0]),      # nothing but the unresolved taxon can explain the missing 60 %
     (0, 60, 40, [60, 0, 40, 0]),
     (20, 50, 30, [50, 20, 30, 0]),
-    (100, 40, 60, [40, 0, 60, 0]),    # taxid 0 also holds unmappable rows; 60 does not fit in a taxon of 40
+    (100, 40, 60, [40, 0, 60, 0]),    # taxid 0 also holds unmappable rows and says nothing about the free part
+    (100, 60, 40, [60, 0, 40, 0]),
     (100, 40, 50, [40, 10, 50, 0]),
 ])
 def test_clade_mode_keeps_unresolved_top_level_in_the_denominator(converter, taxonomy_dir, tmp_path, taxid0,
@@ -372,6 +373,95 @@ def test_clade_mode_abundance_above_the_reported_ranks(converter, taxonomy_dir, 
     sums, qc = convert_qc(converter, tmp_path, rows, taxdump=taxonomy_dir, abundance_mode="clade")
     assert qc == pytest.approx([90, 0, 0, 10])
     assert sums["superkingdom"] == pytest.approx(100.0)
+
+
+def test_clade_mode_two_unresolved_top_level_taxa_and_inflated_taxid0(converter, taxonomy_dir, tmp_path):
+    rows = [(0, 100 * M), (2, 40 * M), (UNKNOWN, 30 * M), (UNKNOWN_CHILD, 30 * M)]
+    sums, qc = convert_qc(converter, tmp_path, rows, taxdump=taxonomy_dir, abundance_mode="clade",
+                          max_unresolved_pct=100)
+    assert qc == pytest.approx([40, 0, 60, 0])
+    assert sums["superkingdom"] == pytest.approx(40.0)
+
+
+@pytest.mark.parametrize("resolved, unresolved, taxid0, upper", [
+    (45, [30, 30], None, "55.00"),    # genus and its species
+    (40, [20] * 4, None, "60.00"),
+    (92, [1] * 10, None, "8.00"),
+    (92, [1] * 10, 0, "8.00"),
+    (70, [5, 3], 30, None),           # nothing is free
+    (70, [5, 3], 100, "8.00"),        # inflated taxid 0
+    (60, [25, 10], 20, "20.00"),
+    (100, [40, 40, 30], None, None),
+])
+def test_clade_mode_unresolved_taxa_that_may_be_nested(converter, taxonomy_dir, tmp_path, caplog, resolved, unresolved,
+                                                       taxid0, upper):
+    # the profile is the same as without the unresolved rows, and the log gives the possible range
+    rows = [(2, resolved * M), (1224, resolved * M)] + ([] if taxid0 is None else [(0, taxid0 * M)])
+    expected, _ = convert_qc(converter, tmp_path, rows, taxdump=taxonomy_dir, abundance_mode="clade")
+    rows += [(UNKNOWN + i, value * M) for i, value in enumerate(unresolved)]
+    with caplog.at_level("WARNING"):
+        sums, qc = convert_qc(converter, tmp_path, rows, taxdump=taxonomy_dir, abundance_mode="clade")
+    assert sums == expected and sums["superkingdom"] == pytest.approx(100.0)
+    assert qc[2] == 0
+    assert len(caplog.records) == 1 and "estimate" in caplog.text
+    assert (f"0.00 to {upper} %" in caplog.text) if upper else (" to " not in caplog.text)
+
+
+@pytest.mark.parametrize("taxid0", [0, 100])
+def test_clade_mode_uses_id_lineage_of_unresolved_taxa(converter, taxonomy_dir, tmp_path, caplog, taxid0):
+    # without rank_lineage the taxa stay unresolved, but their position is known
+    nested = [(2, 50 * M, "2"), (0, taxid0 * M, ""), (UNKNOWN, 20 * M, f"2;{UNKNOWN}"),
+              (UNKNOWN_CHILD, 20 * M, f"2;{UNKNOWN};{UNKNOWN_CHILD}")]
+    outside = [(777777, 30 * M, "777777"), (777778, 25 * M, "777777;777778"), (777779, 5 * M, "777777;777779")]
+    src = write_counts(tmp_path / "in.tsv", nested + outside, extra_header="\tid_lineage")
+    with caplog.at_level("WARNING"):
+        sums, qc = convert_file_qc(converter, tmp_path, src, taxdump=taxonomy_dir, abundance_mode="clade")
+    total = 100 if taxid0 else 80
+    assert qc == pytest.approx([50 / total * 100, 20 if taxid0 else 0, 30 / total * 100, 0], abs=1e-3)
+    assert sums["superkingdom"] == pytest.approx(50 / 80 * 100)
+    assert "estimate" not in caplog.text
+
+
+def test_clade_mode_known_unresolved_parent_of_placed_taxa(converter, taxonomy_dir, tmp_path):
+    rows = [(UNKNOWN, 100 * M, UNKNOWN), (1224, 70 * M, f"{UNKNOWN};1224"), (1236, 70 * M, f"{UNKNOWN};1224;1236")]
+    src = write_counts(tmp_path / "in.tsv", rows, extra_header="\tid_lineage")
+    sums, qc = convert_file_qc(converter, tmp_path, src, taxdump=taxonomy_dir, abundance_mode="clade")
+    assert qc == pytest.approx([70, 0, 30, 0])
+    assert sums["phylum"] == pytest.approx(70.0)
+
+
+@pytest.mark.parametrize("placed, above, taxid0, unresolved, free", [
+    (40, 0, 0, 60, 60),
+    (40, 0, 20, 60, 40),
+    (40, 0, 60, 60, 0),
+    (40, 0, 100, 60, 60),             # inflated taxid 0 carries no information
+    (40, 60, 0, 60, 60),              # a listed root
+])
+def test_free_part_on_the_metaphlan_scale(converter, placed, above, taxid0, unresolved, free):
+    result, tolerance = converter.free_part(placed * M, above * M, taxid0 * M, unresolved * M)
+    assert result == pytest.approx(free * M) and tolerance == pytest.approx(0.01 * M)
+
+
+def test_free_part_on_another_scale(converter):
+    assert converter.free_part(400, 600, 0, 600)[0] == 600        # root 1000
+    assert converter.free_part(400, 0, 10, 600)[0] == float("inf")  # total not known
+
+
+@pytest.mark.parametrize("values, free, expected", [
+    ([], 60, 0), ([60], 60, 60), ([30, 30], 60, 60), ([60, 60, 60], 60, 60),
+    ([30, 20], 60, 0), ([50, 50], 60, 50), ([70], 60, 60), ([5], 0, 0),
+])
+def test_estimate_outside(converter, values, free, expected):
+    assert converter.estimate_outside(values, free, tolerance=0.01, placed_max=40, orphans=0) == expected
+
+
+@pytest.mark.parametrize("unknown, limit, share", [(2, 0.01, "0.02 %"), (5001, 50, "50.01 %")])
+def test_limit_message_shows_enough_digits_and_all_shares(converter, taxonomy_dir, tmp_path, unknown, limit, share):
+    src = write_counts(tmp_path / "in.tsv", [(562, 9000 - unknown), (0, 900), (1, 100), (UNKNOWN, unknown)])
+    with pytest.raises(RuntimeError) as error:
+        convert(converter, tmp_path, src, taxdump=taxonomy_dir, max_unresolved_pct=limit)
+    for text in (share, f"{(9000 - unknown) / 100:g} % classified", "9 % unclassified", "1 % above"):
+        assert text in str(error.value)
 
 
 @pytest.mark.parametrize("scale", [M, 10])  # MetaPhlAn values and cumulative counts

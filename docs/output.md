@@ -104,11 +104,16 @@ add up to 100:
 - **Direct counts** (Kraken2, Centrifuge, ...): the total is the sum of all counts, and each count belongs to one column.
 - **Clade abundances** (MetaPhlAn): a value includes those of the taxa below it, so only taxa without a listed ancestor
   are summed. An unresolved taxon counts in `unresolved_pct` only as far as its abundance is not part of a taxon in the
-  profile. Otherwise it is missing at the lower ranks only, and the conversion log lists it. Since the ancestors of
-  an unresolved taxon are usually unknown, this is an estimate: abundance that neither the other taxa nor taxonomy ID 0
-  account for (on the MetaPhlAn scale, where the total is 100 %) is attributed to unresolved taxa, as is a taxon with
-  a larger value than every taxon in the profile. If the profile has unresolved top-level taxa and taxonomy ID 0 also
-  holds rows without a taxonomy ID (MetaPhlAn 4), part of the unresolved abundance may be reported as unclassified.
+  profile; otherwise it is missing at the lower ranks only. This is known if the profile has the `id_lineage` column.
+  Without it, `unresolved_pct` is an estimate (lower bound):
+  - The free part of the total (100 %) is what the taxa in the profile and taxonomy ID 0 leave. If taxonomy ID 0 is larger
+    than what the taxa leave, it also holds rows without a taxonomy ID (common with MetaPhlAn 4) and is ignored here.
+  - If the unresolved values add up to the free part (equal values counted once or separately), all of it is unresolved.
+  - Otherwise only an unresolved taxon with a larger value than every taxon in the profile is counted, up to the free part.
+
+  The conversion log (`.command.err` in the work directory of the task) then gives the possible range. The abundance may
+  be underestimated, for example when an unresolved phylum has several unresolved classes and a resolved phylum is
+  larger; the percentages in the profile are then too high.
 
 The percentages in the profile are relative to `classified`, `unresolved_pct` and, for direct counts, `above_rank_pct`
 together, and also to `unclassified_pct` with `--include_unclassified`. The conversion stops if `unresolved_pct` is above

@@ -54,9 +54,10 @@ are percentages of the total input, including unclassified, and add up to 100:
 In ``direct`` mode the counts are disjoint: the total is the sum of all counts, and each count belongs to
 one of the four. In ``clade`` mode a value includes those of its listed descendants, so rows are not
 summed. Only taxa without a listed ancestor count, and an unresolved taxon counts only as far as its
-abundance is not part of a taxon in the profile (otherwise it is missing at the lower ranks only, which
-is logged). As its ancestors are usually unknown, this part is estimated, see ``unresolved_outside``.
-This part is also included in the denominator of the profile, as in ``direct`` mode.
+abundance is not part of a taxon in the profile (otherwise it is missing at the lower ranks only). This is
+known if the profile has an ``id_lineage`` column. Otherwise it is estimated (``free_part`` and
+``estimate_outside``), usually as a lower bound, and the log gives the possible range. This part is also
+included in the denominator of the profile, as in ``direct`` mode.
 
 The conversion fails if ``unresolved_pct`` exceeds ``--max-unresolved-pct``.
 
@@ -255,34 +256,58 @@ def drop_merged_descendants(
     return [row for row in resolved if row[0] not in dropped], unknown
 
 
-def unresolved_outside(values: List[float], placed_top: float, placed_max: float, above_ranks: float,
-                       orphans: float, unclassified: float) -> float:
+def known_outside(unresolved: Dict[int, float], placed: Dict[int, Tuple[float, List[int]]],
+                  placed_ids: Set[int], ancestors: Dict[int, Set[int]]) -> float:
+    """Clade mode: abundance outside the placed taxa of unresolved taxa with a known ``id_lineage``."""
+    outside = 0.0
+    for taxid, value in unresolved.items():
+        if taxid not in ancestors or ancestors[taxid] & (placed_ids | set(unresolved)):
+            continue  # position not known, or part of a listed taxon
+        inside = {t: entry for t, entry in placed.items() if taxid in ancestors.get(t, ())}
+        outside += max(0.0, value - outermost_sum(inside))
+    return outside
+
+
+def free_part(placed_top: float, above_ranks: float, unclassified: float, unresolved_sum: float) -> Tuple[float, float]:
     """
-    Clade mode: abundance of unresolved taxa that is not included in any taxon of the profile.
+    Clade mode: part of the total that neither the placed taxa nor taxid 0 account for, and the
+    tolerance for comparisons with it.
 
-    The ancestors of an unresolved taxon are unknown, so that this has to be inferred:
-
-    * abundance that is not accounted for otherwise is attributed to the unresolved taxa, up to the sum
-      of their values. This is the part of resolved taxa above the reported ranks that is not in
-      a placed taxon (``above_ranks``) and, on the MetaPhlAn scale (100 % == 1e8), what the resolved
-      taxa and taxid 0 leave free;
-    * a taxon with a larger value than every placed taxon (``placed_max``) is not part of one of them.
-      It may contain placed taxa whose own top level is not listed (``orphans``).
-
-    The remainder is taken to be part of placed taxa.
+    The total is 1e8 for MetaPhlAn profiles. A taxid 0 larger than what the placed taxa leave also holds
+    rows without a taxonomy ID and carries no information, so it is ignored. If all values together do not
+    reach 1e8, the scale is a different one and the total is known only from taxa above the
+    reported ranks (``above_ranks``, e.g. root); without them the free part is unlimited.
     """
-    if not values:
+    tolerance = CLADE_MODE_TOTAL * CLADE_MODE_TOLERANCE
+    known = placed_top + above_ranks + unclassified
+    if placed_top <= CLADE_MODE_TOTAL + tolerance and known + unresolved_sum >= CLADE_MODE_TOTAL - tolerance:
+        remainder = max(0.0, CLADE_MODE_TOTAL - placed_top)
+        if unclassified > remainder + tolerance:
+            return remainder, tolerance
+        return max(0.0, remainder - unclassified), tolerance
+    return (above_ranks if above_ranks > 0 else float("inf")), known * CLADE_MODE_TOLERANCE
+
+
+def estimate_outside(values: List[float], free: float, tolerance: float, placed_max: float, orphans: float) -> float:
+    """
+    Clade mode: estimated abundance outside the placed taxa of unresolved taxa with unknown ancestors.
+
+    It is the free part, if the values explain it: their sum, or their sum with equal values (a taxon and
+    its only child) counted once, equals it. Otherwise it is a lower bound: a value larger than every
+    placed taxon cannot be part of one, but may include placed taxa whose top level is not listed
+    (``orphans``).
+    """
+    if not values or free <= tolerance:
         return 0.0
-    outside = max(0.0, max(values) - orphans) if max(values) > placed_max else 0.0
-    unexplained = above_ranks
-    if placed_top <= CLADE_MODE_TOTAL * (1 + 1e-9):
-        outside = min(outside, max(0.0, CLADE_MODE_TOTAL - placed_top))
-        margin = CLADE_MODE_TOTAL * CLADE_MODE_TOLERANCE
-        free = CLADE_MODE_TOTAL - placed_top - above_ranks - unclassified
-        # if the values cannot fill the free part, the profile is incomplete or on another scale
-        if margin < free and above_ranks + free <= sum(values) + margin:
-            unexplained += free
-    return max(outside, min(unexplained, sum(values)))
+    if any(abs(total - free) <= tolerance for total in (sum(values), sum(set(values)))):
+        return free
+    lower = max(0.0, max(values) - orphans) if max(values) > placed_max else 0.0
+    return min(lower, free)
+
+
+def format_share(pct: float, limit: float) -> str:
+    """One decimal, or more if the share is small or would look like the limit."""
+    return f"{pct:.1f}" if pct >= 1 and round(pct, 1) > limit else f"{pct:.6g}"
 
 
 def format_taxids(taxids: Iterable[int], shown: int = 10) -> str:
@@ -435,6 +460,7 @@ def convert_taxpasta_to_bioboxes(
     for strain_taxid, members in strain_members.items():
         abundance["strain"][strain_taxid] = outermost_sum(members)
 
+    unresolved_note = ""
     if abundance_mode == "direct":
         unresolved_count = sum(unresolved.values())
         denominator = total_classified + (unclassified if include_unclassified else 0.0)
@@ -442,26 +468,42 @@ def convert_taxpasta_to_bioboxes(
         unclassified_used = unclassified
     else:
         used = outermost_sum(placed_values)  # the resolved part of the denominator
-        above_rank_count = max(0.0, outermost_sum(resolved_values) - used)
-        # unresolved taxa that id_lineage shows to be part of a placed or of another unresolved taxon
-        # are left out
-        containers = set(placed_values) | set(unresolved)
-        containers |= {taxid for taxid, _, lineage in resolved if lineage.taxids[-1] in placed_values}
-        unresolved_count = unresolved_outside(
-            [value for taxid, value in unresolved.items() if not ancestors.get(taxid, set()) & containers],
-            placed_top=used,
+        above_ranks = max(0.0, outermost_sum(resolved_values) - used)
+        placed_ids = set(placed_values) | {t for t, _, lineage in resolved if lineage.taxids[-1] in placed_values}
+        known = known_outside(unresolved, placed_values, placed_ids, ancestors)
+        unknown_values = [value for taxid, value in unresolved.items() if taxid not in ancestors]
+        free, tolerance = free_part(used, above_ranks, unclassified, sum(unresolved.values()))
+        free = max(0.0, free - known)
+        unresolved_count = known + estimate_outside(
+            unknown_values, free, tolerance,
             placed_max=max((value for value, _ in placed_values.values()), default=0.0),
-            above_ranks=above_rank_count,
             orphans=max(0.0, used - top_level_total),
-            unclassified=unclassified,
         )
-        above_rank_count = max(0.0, above_rank_count - unresolved_count)
-        # taxpasta merges MetaPhlAn 4 rows it cannot map to a taxid (t__SGB...) into taxid 0
-        # together with UNCLASSIFIED; on the MetaPhlAn scale (100 % == 1e8) the real
-        # unclassified share is at most what the classified top level leaves free.
-        unclassified_used = unclassified
-        if used <= CLADE_MODE_TOTAL * (1 + 1e-9):
-            unclassified_used = min(unclassified, max(0.0, CLADE_MODE_TOTAL - used - unresolved_count))
+        unresolved_upper = max(unresolved_count, known + min(free, sum(unknown_values)))
+
+        def unclassified_part(outside: float) -> float:
+            # taxpasta merges MetaPhlAn 4 rows it cannot map to a taxid (t__SGB...) into taxid 0
+            # together with UNCLASSIFIED; on the MetaPhlAn scale (100 % == 1e8) the real
+            # unclassified share is at most what the classified top level leaves free.
+            if used > CLADE_MODE_TOTAL * (1 + 1e-9):
+                return unclassified
+            return min(unclassified, max(0.0, CLADE_MODE_TOTAL - used - outside))
+
+        def outside_pct(outside: float) -> float:
+            total = used + outside + unclassified_part(outside) + max(0.0, above_ranks - outside)
+            return outside / total * 100.0 if total > 0 else 0.0
+
+        above_rank_count = max(0.0, above_ranks - unresolved_count)
+        unclassified_used = unclassified_part(unresolved_count)
+        if unknown_values:
+            unresolved_note = (
+                "; this is an estimate, because it is not known whether they are part of other taxa in the profile"
+            )
+            if unresolved_upper > unresolved_count + tolerance:
+                unresolved_note += (f"; possible range {outside_pct(unresolved_count):.2f} to "
+                                    f"{outside_pct(unresolved_upper):.2f} %")
+        elif unresolved:
+            unresolved_note = "; not including those that are part of other taxa in the profile"
         if unclassified_used < unclassified:
             logging.info(
                 f"clade mode: taxid 0 holds {unclassified:g}, more than the {unclassified_used:g} left "
@@ -479,13 +521,9 @@ def convert_taxpasta_to_bioboxes(
 
     unresolved_taxa = sorted(unresolved, key=lambda t: (-unresolved[t], t))
     if unresolved_taxa:
-        nested = "" if abundance_mode == "direct" else (
-            "; values that are part of a resolved taxon are not included in this percentage, "
-            "but are missing at the ranks below it"
-        )
         logging.warning(
             f"{len(unresolved_taxa)} taxonomy IDs not found in taxonomy and skipped "
-            f"({shares['unresolved_pct']:.2f}% of the total input{nested}): {format_taxids(unresolved_taxa)}"
+            f"({shares['unresolved_pct']:.2f}% of the total input{unresolved_note}): {format_taxids(unresolved_taxa)}"
         )
     if isinstance(resolver, TaxdumpFirstResolver) and resolver.from_columns:
         absent = resolver.from_columns
@@ -517,8 +555,10 @@ def convert_taxpasta_to_bioboxes(
     # an empty profile that was asked for has no abundances that could mislead
     if shares["unresolved_pct"] > max_unresolved_pct and (rows or not allow_empty):
         raise RuntimeError(
-            f"{shares['unresolved_pct']:.1f} % of the total input is on taxonomy IDs that are not in the taxonomy "
-            f"(limit: {max_unresolved_pct:g} %), e.g. {format_taxids(unresolved_taxa, 5)}. The likely cause is that the "
+            f"{format_share(shares['unresolved_pct'], max_unresolved_pct)} % of the total input is on taxonomy IDs that are "
+            f"not in the taxonomy (limit: {max_unresolved_pct:g} %; other input: {shares['classified']:.4g} % classified, "
+            f"{shares['unclassified_pct']:.4g} % unclassified, {shares['above_rank_pct']:.4g} % above the reported ranks), "
+            f"e.g. {format_taxids(unresolved_taxa, 5)}. The likely cause is that the "
             f"profile was made with a different taxonomy version; use a matching taxdump (--taxdump), or raise the "
             f"limit with --max_unresolved_pct (script option --max-unresolved-pct)."
         )

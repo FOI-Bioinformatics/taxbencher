@@ -69,7 +69,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The per-taxon table (`*_diff_taxa.tsv`) listed correct predictions as false positives at ranks for which the gold
   standard has no entries. These ranks are now left out, as in OPAL, and named in the report and the log.
 - For cumulative (MetaPhlAn) profiles, an unresolved top-level taxon was left out of the denominator, so that a taxon of
-  40 % was reported as 100 %. Profiles in which a taxon has no listed superkingdom are now also relative to the sum
+  40 % was reported as 100 %. Without an `id_lineage` column, the abundance of such taxa is an estimate (lower bound),
+  and the log gives the possible range. Profiles in which a taxon has no listed superkingdom are now also relative to the sum
   of their outermost taxa, instead of the sum of all values.
 - For cumulative profiles, a taxon that NCBI has merged into its own, also listed, ancestor was counted twice. It is
   counted once if the `id_lineage` column shows the relation; otherwise a warning names both IDs.

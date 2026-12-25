@@ -69,7 +69,7 @@
                     "minimum": 0,
                     "maximum": 100,
                     "description": "Stop if more than this percentage of a profile is on taxonomy IDs that cannot be resolved.",
-                    "help_text": "The percentage refers to the total input of a profile, including unclassified reads; unclassified reads (taxid 0) do not count as unresolved. A high value usually means that the profile was made with a different taxonomy version than the taxdump. For cumulative profiles (MetaPhlAn), only abundance that is not part of a resolved taxon counts. Set to 100 to disable the limit. The shares of every profile are written to `<label>_conversion_qc.tsv` and shown in the MultiQC report.",
+                    "help_text": "The percentage refers to the total input of a profile, including unclassified reads; unclassified reads (taxid 0) do not count as unresolved. A high value usually means that the profile was made with a different taxonomy version than the taxdump. For cumulative profiles (MetaPhlAn), only abundance that is not part of a resolved taxon counts, which is an estimate (lower bound) unless the profile has an id_lineage column. Set to 100 to disable the limit. The shares of every profile are written to `<label>_conversion_qc.tsv` and shown in the MultiQC report.",
                     "fa_icon": "fas fa-question-circle"
                 },
                 "opal_normalize": {

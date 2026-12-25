@@ -66,13 +66,13 @@ def conversionQcHeader() {
     def columns = [
         classified: ['Classified', 'Abundance placed at one or more of the reported ranks'],
         unclassified_pct: ['Unclassified', 'Abundance in taxonomy ID 0'],
-        unresolved_pct: ['Unresolved', 'Abundance on taxonomy IDs that are not in the taxonomy'],
+        unresolved_pct: ['Unresolved', 'Abundance on taxonomy IDs that are not in the taxonomy. For cumulative profiles (MetaPhlAn) this is an estimate (lower bound), see the log of the conversion'],
         above_rank_pct: ['Above ranks', 'Abundance on taxa above the highest reported rank, e.g. root'],
     ]
     def lines = [
         "id: 'taxbencher_conversion_qc'",
         "section_name: 'Conversion quality'",
-        "description: 'Shares of the total input of each profile, in percent. Only the classified share is used in the converted profile.'",
+        "description: 'Shares of the total input of each profile, in percent. Only the classified share is used in the converted profile. For cumulative profiles (MetaPhlAn) the unresolved share is an estimate (lower bound).'",
         "plot_type: 'table'",
         "pconfig:",
         "    id: 'taxbencher_conversion_qc_table'",
