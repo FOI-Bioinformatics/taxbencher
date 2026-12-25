@@ -9,7 +9,7 @@ taxbencher automatically detects and standardizes raw profiler outputs using the
 1. **Pre-standardized** taxpasta TSV files (`.tsv`, `.txt`)
 2. **Raw profiler outputs** (automatically standardized during pipeline execution)
 
-The pipeline determines which inputs need standardization from the file extension **and** the header: a `.tsv`/`.txt` file whose header row contains `taxonomy_id` and `count` is treated as taxpasta output, anything else is standardised with taxpasta (so raw DIAMOND or MEGAN6 text files are handled correctly).
+The pipeline determines which inputs need standardization from the file extension **and** the header: a `.tsv`/`.txt` file (also gzipped) whose header row contains `taxonomy_id` and `count`, or the column named in `count_column`, is treated as taxpasta output, anything else is standardised with taxpasta (so raw DIAMOND or MEGAN6 text files are handled correctly). The header of remote files is read as well; if this fails, a warning is shown and the extension decides.
 
 ## Supported Profilers
 
@@ -35,16 +35,19 @@ The pipeline inspects extension and header to determine processing:
 
 ### Standardized Format (Pass-Through)
 
-- `.tsv` / `.txt` files whose first line contains the columns `taxonomy_id` and `count`
-  (taxpasta `standardise`/`merge` output, optionally with `--add-name`, `--add-rank`,
+- `.tsv` / `.txt` files, also gzipped (`.gz`), whose first line contains the columns `taxonomy_id` and `count`, or
+  `taxonomy_id` and the column named in `count_column` (taxpasta `standardise`/`merge` output, optionally with `--add-name`, `--add-rank`,
   `--add-lineage`, `--add-id-lineage`, `--add-rank-lineage` columns)
+
+A table with a `taxonomy_id` column but without a column for the counts stops the run with a message that lists the
+columns. Raw Bracken output also has a `taxonomy_id` column; it is recognised by its `taxonomy_lvl` column.
 
 **These files bypass standardization** and go directly to bioboxes conversion. When the lineage
 columns are present they are used for TAXPATH/TAXPATHSN and no NCBI taxonomy database is needed.
 
 ### Raw Formats (Auto-Standardized)
 
-All other files (including `.tsv`/`.txt` files without a taxpasta header) trigger the TAXPASTA_STANDARDISE module; the `classifier` column must then be one of taxpasta's profiler names (`bracken`, `centrifuge`, `diamond`, `ganon`, `kaiju`, `kmcp`, `kraken2`, `krakenuniq`, `megan6`, `metaphlan`, `motus`):
+All other files (including `.tsv`/`.txt` files without a `taxonomy_id` column) trigger the TAXPASTA_STANDARDISE module; the `classifier` column must then be one of taxpasta's profiler names (`bracken`, `centrifuge`, `diamond`, `ganon`, `kaiju`, `kmcp`, `kraken2`, `krakenuniq`, `megan6`, `metaphlan`, `motus`):
 
 - `.kreport`, `.kreport2` - Kraken2/Bracken
 - `.report` - Centrifuge
@@ -94,7 +97,7 @@ directory, then the launch directory; absolute paths and remote URIs (`s3://`, `
 
 ## Column Specifications
 
-Values of `sample_id`, `label`, `classifier` and `variant` must not start with `-`.
+Values of `sample_id`, `label`, `classifier`, `variant` and `count_column` must not start with `-`.
 
 ### Required Columns
 
@@ -129,6 +132,15 @@ Values of `sample_id`, `label`, `classifier` and `variant` must not start with `
    - `NCBI` profiles get their lineages from the NCBI taxdump (`--taxdump`, read with taxopy); `GTDB`
      profiles must carry taxpasta lineage columns (`--add-id-lineage --add-rank-lineage --add-lineage` with a
      GTDB taxonomy) because the pipeline only resolves NCBI taxonomy IDs; raw outputs with `GTDB` are rejected
+
+7. **count_column** (string; letters, digits, `.`, `_` and `-` only; not a bare number)
+   - Column with the counts of this sample in a taxpasta table with one column per sample (nf-core/taxprofiler,
+     `taxpasta merge`). Several rows may refer to the same file
+   - The named column is used even if the table also has a `count` column. An exact name is preferred to one that
+     differs in upper and lower case
+   - `taxpasta merge` names the columns after the profile files without their last extension, e.g.
+     `sample1_run1_db1.kraken2.kraken2.report`. Change the name in the table if it contains other characters
+   - Only for standardised tables; the run stops if it is set for raw profiler output
 
 ## Abundance semantics
 
@@ -261,9 +273,11 @@ The pipeline uses Nextflow channel branching to detect formats:
 
 ```groovy
 ch_samplesheet
-    .branch { meta, file ->
-        raw: !(file.toString().endsWith('.tsv') || file.toString().endsWith('.txt'))
-        standardised: file.toString().endsWith('.tsv') || file.toString().endsWith('.txt')
+    // inspectProfile() checks the extension and the column names in the first line of the file
+    .map { meta, file -> [meta, file, inspectProfile(meta, file, readColumns(file))] }
+    .branch { meta, file, profile ->
+        standardised: profile.standardised
+        raw: true
     }
     .set { ch_branched }
 ```
@@ -597,4 +611,4 @@ test_raw,kraken2,test.kreport,NCBI
 test_std,kraken2,test.tsv,NCBI
 ```
 
-The `.kreport` file will trigger standardization, `.tsv` will not.
+The `.kreport` file will trigger standardization; the `.tsv` file will not if it has a taxpasta header.

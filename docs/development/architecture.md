@@ -58,8 +58,10 @@ Channel
 
 ```groovy
 ch_input
-    .branch { meta, file ->
-        standardised: file.name.endsWith('.tsv') || file.name.endsWith('.txt')
+    // .tsv/.txt (also .gz) with taxonomy_id and count, or the column in meta.count_column
+    .map { meta, file -> [meta, file, inspectProfile(meta, file, readColumns(file))] }
+    .branch { meta, file, profile ->
+        standardised: profile.standardised
             return [meta, file]
         needs_standardisation: true
             return [meta, file]
@@ -69,7 +71,7 @@ ch_input
 
 This automatic branching enables the pipeline to accept both:
 
-- **Pre-standardized**: `.tsv`, `.txt` files (taxpasta output)
+- **Pre-standardized**: `.tsv`, `.txt` files with a taxpasta header, also gzipped, for one or several samples
 - **Raw profiler output**: `.kreport`, `.profile`, `.out`, etc.
 
 #### Stage 2: Standardization (Conditional)
@@ -78,7 +80,7 @@ This automatic branching enables the pipeline to accept both:
 
 **Input**: Raw profiler output (e.g., `.kreport`, `.profile`)
 **Output**: Standardized taxpasta TSV format
-**When**: Automatically triggered for non-.tsv/.txt files
+**When**: Automatically triggered for files that are not taxpasta tables
 
 Supported profilers:
 
@@ -96,7 +98,7 @@ Supported profilers:
 **Output**: CAMI Bioboxes profiling format
 **Process**:
 
-1. Read taxpasta TSV (taxonomy_id, count columns)
+1. Read taxpasta TSV (taxonomy_id and count columns; `count_column` selects a sample in a table of several)
 2. Look up full taxonomy lineages (NCBI taxdump via taxopy; taxpasta lineage columns for GTDB or without a taxdump)
 3. Calculate percentages from counts
 4. Generate CAMI Bioboxes format with headers and lineage paths

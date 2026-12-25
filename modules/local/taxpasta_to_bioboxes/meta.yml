@@ -38,11 +38,12 @@ input:
           - classifier: profiler name; names starting with 'metaphlan' select the clade abundance mode (optional)
           - abundance_mode: 'direct' or 'clade', overrides the classifier based default (optional)
           - taxonomy_db: NCBI or GTDB (optional, default NCBI)
+          - count_column: column with the counts, for a table with one column per sample (optional, default count)
           - ranks: pipe-separated ranks (optional, default superkingdom|phylum|class|order|family|genus|species|strain)
     - taxpasta_tsv:
         type: file
-        description: Taxpasta standardised TSV file with taxonomy_id and count columns (optionally lineage columns)
-        pattern: "*.{tsv,txt}"
+        description: Taxpasta standardised TSV file, may be gzipped, with taxonomy_id and count columns (optionally lineage columns)
+        pattern: "*.{tsv,txt,tsv.gz,txt.gz}"
         ontologies:
           - edam: http://edamontology.org/format_3475 # TSV
   - taxdump:
@@ -64,6 +65,7 @@ output:
             - classifier: profiler name; names starting with 'metaphlan' select the clade abundance mode (optional)
             - abundance_mode: 'direct' or 'clade', overrides the classifier based default (optional)
             - taxonomy_db: NCBI or GTDB (optional, default NCBI)
+            - count_column: column with the counts, for a table with one column per sample (optional, default count)
             - ranks: pipe-separated ranks (optional, default superkingdom|phylum|class|order|family|genus|species|strain)
       - "*.bioboxes":
           type: file
@@ -82,6 +84,7 @@ output:
             - classifier: profiler name; names starting with 'metaphlan' select the clade abundance mode (optional)
             - abundance_mode: 'direct' or 'clade', overrides the classifier based default (optional)
             - taxonomy_db: NCBI or GTDB (optional, default NCBI)
+            - count_column: column with the counts, for a table with one column per sample (optional, default count)
             - ranks: pipe-separated ranks (optional, default superkingdom|phylum|class|order|family|genus|species|strain)
       - "*_conversion_qc.tsv":
           type: file

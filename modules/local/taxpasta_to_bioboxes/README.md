@@ -76,6 +76,7 @@ TAXPASTA_TO_BIOBOXES(ch_taxpasta, PREPARE_TAXDUMP.out.taxdump)
 - `sample_id` (optional): Alternative sample identifier for output (defaults to `id`)
 - `ranks` (optional): Pipe-separated taxonomic ranks (default: `superkingdom|phylum|class|order|family|genus|species|strain`)
 - `taxonomy_db` (optional): Taxonomy database name (default: `NCBI`)
+- `count_column` (optional): Column with the counts of the sample in a table with one column per sample (default: `count`)
 
 ## Dependencies
 

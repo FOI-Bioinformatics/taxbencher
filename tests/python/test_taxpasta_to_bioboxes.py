@@ -1,7 +1,7 @@
 """Unit tests for bin/taxpasta_to_bioboxes.py (CAMI profile conversion)."""
 
 import argparse
-
+import gzip
 import shutil
 
 import pytest
@@ -584,3 +584,101 @@ def test_command_line_options_reach_the_conversion(converter, taxonomy_dir, tmp_
     converter.main()
     sums = rank_sums(read_profile(out)[1])
     assert sums["genus"] == pytest.approx(genus) and sums["species"] == pytest.approx(species)
+
+
+# Table with one count column per sample ('taxpasta merge', nf-core/taxprofiler). 1280 and 999999, which is not
+# in the taxonomy, are found only in s1.
+WIDE = "taxonomy_id\ts1\ts2\n0\t5\t10\n561\t0\t100\n562\t7\t300\n1280\t40\t0\n999999\t3\t\n"
+
+
+def write_text(path, text):
+    if path.suffix.lower() == ".gz":
+        path.write_bytes(gzip.compress(text.encode()))
+    else:
+        path.write_text(text)
+    return path
+
+
+def test_count_column_gives_the_profile_of_the_single_sample_file(converter, taxonomy_dir, tmp_path, caplog):
+    single = write_counts(tmp_path / "s2.tsv", [(0, 10), (561, 100), (562, 300)])
+    expected = convert(converter, tmp_path, single, taxdump=taxonomy_dir)[1].read_text()
+    qc = tmp_path / "qc.tsv"
+    caplog.clear()
+    out = convert(converter, tmp_path, write_text(tmp_path / "wide.tsv", WIDE), taxdump=taxonomy_dir,
+                  count_column="s2", qc_file=qc)[1]
+    assert out.read_text() == expected
+    # taxa of other samples (0 or empty) give no rows, no warnings and no unresolved share
+    assert not [record for record in caplog.records if record.levelname != "INFO"]
+    assert dict(zip(*(line.split("\t") for line in qc.read_text().splitlines())))["unresolved_pct"] == "0"
+
+
+@pytest.mark.parametrize("name", ["wide.tsv.gz", "wide.TSV.GZ"])
+def test_gzipped_table_gives_the_same_profile(converter, taxonomy_dir, tmp_path, name):
+    plain, zipped = tmp_path / "plain", tmp_path / "zipped"
+    plain.mkdir()
+    zipped.mkdir()
+    options = dict(taxdump=taxonomy_dir, count_column="s2")
+    expected = convert(converter, plain, write_text(plain / "wide.tsv", WIDE), **options)[1]
+    assert convert(converter, zipped, write_text(zipped / name, WIDE), **options)[1].read_text() == expected.read_text()
+
+
+@pytest.mark.parametrize("count_column, message", [
+    ("s3", "no count column 's3' (count columns: s1, s2)"),
+    ("rank", "no count column 'rank' (count columns: s1, s2)"),   # an annotation, not a sample
+    ("count", "name the column of the sample in the samplesheet column count_column"),
+])
+def test_missing_count_column_lists_the_available_ones(converter, tmp_path, caplog, count_column, message):
+    text = WIDE.replace("taxonomy_id\t", "taxonomy_id\trank\t", 1).replace("\n0\t", "\n0\t\t", 1)
+    src = write_text(tmp_path / "wide.tsv", text)
+    with pytest.raises(SystemExit):
+        converter.read_profile(src, count_column)
+    assert message in caplog.text
+    assert "s1, s2" in caplog.text
+
+
+def test_named_column_is_used_in_a_table_with_a_count_column(converter, tmp_path):
+    src = write_text(tmp_path / "both.tsv", "taxonomy_id\tcount\ts2\n562\t1\t2\n")
+    assert converter.read_profile(src)["count"].tolist() == [1]
+    assert converter.read_profile(src, "s2")["count"].tolist() == [2]
+
+
+@pytest.mark.parametrize("header", [
+    '"taxonomy_id"\t"id_lineage"\t"S2"', " Taxonomy_ID \tID_lineage\ts2 ", "\ufefftaxonomy_id\tid_lineage\ts2",
+    '\ufeff"TAXONOMY_ID"\t id_lineage\t" s2"',
+])
+def test_column_names_are_compared_without_case_quotes_and_blanks(converter, tmp_path, header):
+    src = write_text(tmp_path / "wide.tsv", f"{header}\r\n562\t1;562\t3\r\n")
+    df = converter.read_profile(src, "s2")
+    assert df.to_dict("list") == {"taxonomy_id": [562], "id_lineage": ["1;562"], "count": [3]}
+
+
+def test_exact_column_name_is_preferred_and_ambiguous_names_are_rejected(converter, tmp_path, caplog):
+    src = write_text(tmp_path / "wide.tsv", "taxonomy_id\tS2\ts2\tx\tx\n562\t1\t2\t3\t4\n")
+    assert converter.read_profile(src, "s2")["count"].tolist() == [2]
+    assert converter.read_profile(src, "S2")["count"].tolist() == [1]
+    with pytest.raises(SystemExit):
+        converter.read_profile(src, "x")
+    assert "more than one column 'x'" in caplog.text
+
+
+@pytest.mark.parametrize("cells", ["0\n1280\t0", "\n1280\t0.0", "abc\n1280\t"])
+def test_column_without_counts_fails_and_is_named(converter, taxonomy_dir, tmp_path, cells):
+    src = write_text(tmp_path / "wide.tsv", f"taxonomy_id\ts2\n562\t{cells}\n")
+    with pytest.raises(RuntimeError, match="column 's2' of .*wide.tsv has no taxonomy ID with a count above zero"):
+        convert(converter, tmp_path, src, taxdump=taxonomy_dir, count_column="s2")
+    assert convert(converter, tmp_path, src, taxdump=taxonomy_dir, count_column="s2", allow_empty=True)[0] == 0
+
+
+def test_rows_with_a_trailing_tab_keep_their_columns(converter, tmp_path):
+    src = write_text(tmp_path / "wide.tsv", "taxonomy_id\ts1\ts2\n562\t1\t2\t\n1280\t3\t4\t\n")
+    df = converter.read_profile(src, "s2")
+    assert df["taxonomy_id"].tolist() == [562, 1280] and df["count"].tolist() == [2, 4]
+
+
+def test_count_column_option(converter, taxonomy_dir, tmp_path, monkeypatch):
+    src = write_text(tmp_path / "wide.tsv", WIDE)
+    out = tmp_path / "x.bioboxes"
+    monkeypatch.setattr("sys.argv", ["taxpasta_to_bioboxes.py", "-i", str(src), "-o", str(out), "-s", "s1",
+                                     "--taxdump", str(taxonomy_dir), "--count-column", "s2"])
+    converter.main()
+    assert {row["TAXID"] for row in read_profile(out)[1] if row["RANK"] == "species"} == {"562"}

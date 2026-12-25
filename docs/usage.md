@@ -25,8 +25,8 @@ You will need to create a samplesheet with information about the taxonomic profi
 
 ### Samplesheet format
 
-The samplesheet has the following columns. Values of `sample_id`, `label`, `classifier` and `variant` must not start
-with `-`.
+The samplesheet has the following columns. Values of `sample_id`, `label`, `classifier`, `variant` and
+`count_column` must not start with `-`.
 
 | Column           | Description                                                                                                                                                                                                                                                                                                                                                        |
 | ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
@@ -37,6 +37,7 @@ with `-`.
 | `taxpasta_file`  | Path to the taxonomic profile file: taxpasta standardized TSV OR raw profiler output (e.g., .kreport, .report, .profile). Absolute paths and remote URIs are used as given; relative paths are resolved against the samplesheet directory, then the launch directory. See formats below.                                                                           |
 | `taxonomy_db`    | Taxonomy database used (e.g., NCBI, GTDB). Optional, defaults to NCBI.                                                                                                                                                                                                                                                                                             |
 | `abundance_mode` | Optional: `direct` (counts assigned directly to each taxon, e.g. Kraken2) or `clade` (cumulative clade abundances, e.g. MetaPhlAn). Defaults to `clade` for classifiers whose name starts with `metaphlan`, otherwise `direct`.                                                                                                                                    |
+| `count_column`   | Optional: column with the counts of this sample, for a taxpasta table with one column per sample (nf-core/taxprofiler, `taxpasta merge`). Used instead of `count`. Several rows may refer to the same file. Not for raw profiler output. Letters, digits, `.`, `_` and `-` only; not a bare number.                                                                |
 
 ### Example samplesheet
 
@@ -83,6 +84,23 @@ Taxpasta files should be TSV format with at minimum these columns:
 
 - `taxonomy_id`: NCBI taxonomy ID
 - `count`: Read count for this taxon
+
+The files may be gzipped (`.tsv.gz`, `.txt.gz`). Column names are compared without regard to case, surrounding blanks
+and quotes.
+
+nf-core/taxprofiler and `taxpasta merge` write one table for several samples, with one column of counts per sample
+instead of `count`. List such a table once per sample and name the column in `count_column`:
+
+```csv title="samplesheet_merged.csv"
+sample_id,label,classifier,taxpasta_file,count_column
+sample1,sample1_kraken2,kraken2,/path/to/kraken2_db1.tsv,sample1_run1_db1.kraken2.kraken2.report
+sample2,sample2_kraken2,kraken2,/path/to/kraken2_db1.tsv,sample2_run1_db1.kraken2.kraken2.report
+```
+
+The names of the columns are in the first line of the table. Taxa with an empty or zero count belong to other samples
+and are ignored. The run stops if the column is missing, has no counts, or if `count_column` is set for raw
+profiler output. A column name with other characters than those allowed (e.g. `+` or `,`), or one that is only a number,
+has to be changed in the table.
 
 For more information on generating taxpasta files, see the [taxpasta documentation](https://taxpasta.readthedocs.io/) or run [nf-core/taxprofiler](https://nf-co.re/taxprofiler).
 
@@ -148,7 +166,7 @@ This will launch the pipeline with the `docker` configuration profile. See below
 > **Best Practice**: Validate your input files before running the pipeline:
 >
 > ```bash
-> # Validate taxpasta files
+> # Validate taxpasta files (with a count column; not for tables with one column per sample)
 > python3 bin/validate_taxpasta.py /path/to/sample_kraken2.tsv
 >
 > # Validate gold standard
@@ -212,7 +230,7 @@ Profiles that already carry taxpasta lineage columns (`taxpasta standardise --ta
 --add-id-lineage --add-rank-lineage --add-lineage`) need no taxonomy database; this is also the only
 supported route for `taxonomy_db: GTDB`. Both `id_lineage` and `rank_lineage` are required. If all profiles
 have them and `--taxdump` is not set, nothing is downloaded and the taxonomy IDs of the gold standard are not
-checked. The header of remote files is not read, so remote NCBI profiles always lead to a download.
+checked. If the header of a file cannot be read at the start (a warning is shown), the columns count as missing.
 
 When a taxdump is available (given or downloaded), it is also used for NCBI profiles with lineage columns, so
 that all profiles and the gold standard refer to the same taxonomy. The lineage columns are then only used for

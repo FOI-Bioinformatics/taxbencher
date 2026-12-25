@@ -12,6 +12,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   logged when a classifier is listed more than once in a sample without it. The profiler and abundance mode are
   still derived from `classifier`. A samplesheet in which two classifier/variant combinations give the same name
   is rejected at start.
+- Optional samplesheet column `count_column`: reads one sample from a taxpasta table with one column per sample, as
+  written by nf-core/taxprofiler and `taxpasta merge`. Several rows may refer to the same file. Such a table without
+  `count_column` is rejected at start with a message that lists its columns; previously it was sent to taxpasta as raw
+  output.
 - `test_multisample` profile (two samples) and `tests/multisample.nf.test`.
 - `<label>_conversion_qc.tsv` and a MultiQC table "Conversion quality": classified, unclassified, unresolved and
   above-rank shares of the total input of each profile.
@@ -90,6 +94,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   value no longer removes the tie-break among the other classifiers that lack values.
 - `bin/cami_profile.py`: rows after a stray header line in a sample without a `@@` line were read with the columns of
   an earlier sample, and could be lost in `fix_gold_standard.py`.
+- Gzipped taxpasta tables (`.tsv.gz`, `.txt.gz`) were treated as raw profiler output, and remote `.txt` and `.tsv`
+  files as taxpasta output without reading the header. The header is now read in all cases; if this fails, a
+  warning is shown and the extension decides. Remote profiles with lineage columns no longer lead to a taxdump download.
+- The workflow and `taxpasta_to_bioboxes.py` compare column names in the same way: without regard to case,
+  surrounding blanks, quotes and a byte order mark.
+- `taxpasta_to_bioboxes.py`: a tab at the end of the rows no longer shifts the columns, and a profile without any
+  count above zero gives an error that names the column.
 
 ## v1.5.0 - 2026-11-08
 

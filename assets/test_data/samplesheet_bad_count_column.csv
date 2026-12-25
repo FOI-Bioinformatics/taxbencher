@@ -1,0 +1,2 @@
+sample_id,label,classifier,taxpasta_file,count_column
+test_sample,test_sample_kraken2,kraken2,assets/test_data/taxpasta/sample1_kraken2.tsv,s1;id

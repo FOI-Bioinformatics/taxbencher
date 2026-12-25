@@ -227,14 +227,15 @@ meta = [
     id: 'sample1_kraken2',           // Process identifier
     sample_id: 'sample1',             // Biological sample (for grouping)
     ranks: 'superkingdom|phylum|...',// Taxonomy ranks (optional)
-    taxonomy_db: 'NCBI'               // Taxonomy database (default: NCBI)
+    taxonomy_db: 'NCBI',              // Taxonomy database (default: NCBI)
+    count_column: 'sample1'           // Column with the counts (default: count)
 ]
 ```
 
-**Input file**: Taxpasta TSV with columns:
+**Input file**: Taxpasta TSV, may be gzipped, with columns:
 
 - `taxonomy_id`: NCBI taxonomy ID
-- `count`: Read count
+- `count`: Read count, or the column named in `meta.count_column`
 
 ### Outputs
 

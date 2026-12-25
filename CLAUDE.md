@@ -101,7 +101,8 @@ Group by sample_id → OPAL_PER_SAMPLE → COMPARATIVE_ANALYSIS → BENCHMARK_SU
 
 **Automatic Format Detection**: Files are routed by extension and header:
 
-- `.tsv`/`.txt` with a `taxonomy_id`/`count` header → taxpasta output, use directly
+- `.tsv`/`.txt` (also `.gz`) with `taxonomy_id` and `count`, or the column named in the samplesheet `count_column`
+  (tables with one column per sample) → taxpasta output, use directly
 - everything else (`.kreport`, `.profile`, `.out`, raw DIAMOND/MEGAN `.txt`, ...) → standardize with taxpasta
 
 **CAMI semantics**: converted profiles have clade-cumulative abundances per rank (each rank sums to <= 100 %),

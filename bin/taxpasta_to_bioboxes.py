@@ -6,7 +6,8 @@ The CAMI profiling format used by OPAL describes, for every taxonomic rank
 listed in the ``@Ranks`` header, the relative abundance of each taxon at that
 rank.  Abundances within one rank therefore sum to (at most) 100 %.
 
-taxpasta profiles contain one ``count`` per taxonomy ID.  Depending on the
+taxpasta profiles contain one ``count`` per taxonomy ID; in a table with one
+column per sample, ``--count-column`` names the column to use.  Depending on the
 profiler these counts have different semantics, which this script handles via
 ``--abundance-mode``:
 
@@ -66,6 +67,7 @@ Author: taxbencher pipeline
 
 import argparse
 import logging
+import re
 import sys
 from collections import defaultdict
 from pathlib import Path
@@ -92,6 +94,11 @@ UNCLASSIFIED_TAXID = 0
 CLADE_MODE_TOTAL = 100 * 1_000_000
 CLADE_MODE_TOLERANCE = 1e-4  # relative; allows for rounding of the reported values
 DEFAULT_MAX_UNRESOLVED_PCT = 50.0
+DEFAULT_COUNT_COLUMN = "count"
+LINEAGE_COLUMNS = ("id_lineage", "rank_lineage", "lineage")
+# columns of taxpasta tables that do not hold counts; keep in step with inspectProfile() in workflows/taxbencher.nf
+ANNOTATION_COLUMNS = ("taxonomy_id", "name", "rank", *LINEAGE_COLUMNS)
+BLANKS = "".join(map(chr, range(33)))  # the characters removed by trim() in Groovy
 QC_COLUMNS = ("label", "classified", "unclassified_pct", "unresolved_pct", "above_rank_pct")
 
 
@@ -168,33 +175,87 @@ class TaxdumpFirstResolver:
         return Lineage([self._taxonomy.current_taxid(t) for t in lineage.taxids], lineage.ranks, lineage.names)
 
 
-def read_profile(input_file: Path) -> pd.DataFrame:
+def column_name(text: str) -> str:
+    """Column name without byte order mark, surrounding blanks and quotes, as columnName() in workflows/taxbencher.nf."""
+    return re.sub(r'^"|"$', "", text.replace("\ufeff", "").strip(BLANKS)).strip(BLANKS)
+
+
+def find_column(names: List[str], wanted: str, input_file: Path) -> Optional[int]:
+    """Position of a column. An exact match is preferred to one that differs in upper and lower case."""
+    for key in (str, str.lower):
+        matches = [i for i, name in enumerate(names) if key(name) == key(wanted)]
+        if len(matches) > 1:
+            logging.error(f"{input_file} has more than one column '{wanted}'")
+            sys.exit(1)
+        if matches:
+            return matches[0]
+    return None
+
+
+def select_columns(names: List[str], count_column: str, input_file: Path) -> Dict[int, str]:
+    """Columns to read as position -> name used in this script. The selected count column is named ``count``."""
+    taxonomy_id = find_column(names, "taxonomy_id", input_file)
+    # an annotation cannot be selected as the counts of a sample
+    samples = ["" if name.lower() in ANNOTATION_COLUMNS else name for name in names]
+    count = find_column(samples, count_column, input_file)
+    if taxonomy_id is None:
+        missing = "taxonomy_id" if count is not None else f"{count_column}, taxonomy_id"
+        logging.error(
+            f"Input file must contain 'taxonomy_id' and '{count_column}' columns "
+            f"(missing: {missing}; found: {', '.join(names)})"
+        )
+        sys.exit(1)
+    if count is None:
+        message = (f"{input_file} has no count column '{count_column}' "
+                   f"(count columns: {', '.join(name for name in samples if name) or 'none'})")
+        if count_column == DEFAULT_COUNT_COLUMN:
+            message += (". If it has one column per sample, name the column of the sample in the samplesheet column "
+                        "count_column (script option --count-column)")
+        logging.error(message)
+        sys.exit(1)
+
+    columns = {taxonomy_id: "taxonomy_id", count: "count"}
+    optional = list(LINEAGE_COLUMNS)
+    if names[count].lower() == DEFAULT_COUNT_COLUMN:
+        optional.append("sample")  # 'taxpasta merge --output-format long'
+    for name in optional:
+        position = find_column(names, name, input_file)
+        if position is not None:
+            columns[position] = name
+    return columns
+
+
+def read_profile(input_file: Path, count_column: str = DEFAULT_COUNT_COLUMN) -> pd.DataFrame:
+    """
+    Rows with a count other than zero, with the columns taxonomy_id, count and, if present, the lineage columns.
+
+    In a table of several samples, zero or empty cells stand for taxa found only in the other samples.
+    """
     try:
-        df = pd.read_csv(input_file, sep="\t", dtype={"taxonomy_id": str}, comment=None)
+        header = pd.read_csv(input_file, sep="\t", header=None, nrows=1, dtype=str, keep_default_na=False)
+        columns = select_columns([column_name(name) for name in header.iloc[0]], count_column, input_file)
+        # index_col=False: a tab at the end of the rows must not shift the columns
+        df = pd.read_csv(input_file, sep="\t", usecols=sorted(columns), index_col=False, dtype=str)
+        df.columns = [columns[position] for position in sorted(columns)]
     except pd.errors.EmptyDataError:
         logging.error(f"Input file is empty: {input_file}")
         sys.exit(1)
     except Exception as exc:
         logging.error(f"Error reading input file: {exc}")
         sys.exit(1)
-    if "sample" in df.columns and df["sample"].nunique(dropna=True) > 1:
-        logging.error(
-            f"{input_file} holds {df['sample'].nunique()} samples (a 'taxpasta merge --output-format long' "
-            f"table?); provide one profile per samplesheet row"
-        )
-        sys.exit(1)
+    if "sample" in df.columns:
+        if df["sample"].nunique(dropna=True) > 1:
+            logging.error(
+                f"{input_file} holds {df['sample'].nunique()} samples (a 'taxpasta merge --output-format long' "
+                f"table?); use the wide format and name the column of the sample (samplesheet column count_column, "
+                f"script option --count-column), or provide one file per sample"
+            )
+            sys.exit(1)
+        df = df.drop(columns="sample")
 
-    missing = {"taxonomy_id", "count"} - set(df.columns)
-    if missing:
-        logging.error(
-            f"Input file must contain 'taxonomy_id' and 'count' columns "
-            f"(missing: {', '.join(sorted(missing))}; found: {', '.join(df.columns)})"
-        )
-        sys.exit(1)
-
-    df = df.dropna(subset=["taxonomy_id", "count"]).copy()
     df["count"] = pd.to_numeric(df["count"], errors="coerce")
-    df = df.dropna(subset=["count"])
+    df = df.dropna(subset=["taxonomy_id", "count"])
+    df = df[df["count"] != 0].copy()
     df["taxonomy_id"] = pd.to_numeric(df["taxonomy_id"], errors="coerce")
     bad = df["taxonomy_id"].isna().sum()
     if bad:
@@ -335,10 +396,14 @@ def convert_taxpasta_to_bioboxes(
     max_unresolved_pct: float = DEFAULT_MAX_UNRESOLVED_PCT,
     qc_file: Optional[Path] = None,
     label: Optional[str] = None,
+    count_column: str = DEFAULT_COUNT_COLUMN,
 ) -> int:
     """Convert and write the Bioboxes file (and the QC table). Returns the number of rows written."""
     logging.info(f"Reading taxpasta file: {input_file}")
-    df = read_profile(input_file)
+    df = read_profile(input_file, count_column)
+    if df.empty and not allow_empty:
+        raise RuntimeError(f"column '{count_column}' of {input_file} has no taxonomy ID with a count above zero, so "
+                           f"the output would be an empty profile")
 
     # Collapse duplicated taxonomy IDs (should not happen in taxpasta output)
     if df["taxonomy_id"].duplicated().any():
@@ -642,12 +707,18 @@ Examples:
   # MetaPhlAn profile (clade-cumulative relative abundances)
   taxpasta_to_bioboxes.py -i metaphlan.tsv -o metaphlan.bioboxes -s sample_1 --abundance-mode clade
 
+  # Table with one column per sample (taxpasta merge, nf-core/taxprofiler)
+  taxpasta_to_bioboxes.py -i merged.tsv.gz --count-column sample_1 -o kraken2.bioboxes -s sample_1
+
   # Profile with taxpasta lineage columns (no taxonomy lookups needed)
   taxpasta standardise -p kraken2 --taxonomy taxdump_dir --add-id-lineage --add-rank-lineage --add-lineage ...
   taxpasta_to_bioboxes.py -i kraken2_lineage.tsv -o kraken2.bioboxes -s sample_1 --no-taxonomy
         """,
     )
-    parser.add_argument("-i", "--input", type=Path, required=True, help="Input taxpasta TSV file")
+    parser.add_argument("-i", "--input", type=Path, required=True, help="Input taxpasta TSV file, may be gzipped (.gz)")
+    parser.add_argument("--count-column", type=str, default=DEFAULT_COUNT_COLUMN, metavar="NAME",
+                        help="Column with the counts of the sample, for tables with one column per sample "
+                             f"(taxpasta merge, nf-core/taxprofiler); default: {DEFAULT_COUNT_COLUMN}")
     parser.add_argument("-o", "--output", type=Path, required=True, help="Output Bioboxes file")
     parser.add_argument("-s", "--sample-id", type=str, required=True,
                         help="Sample identifier (must match the gold standard @SampleID)")
@@ -709,6 +780,7 @@ Examples:
             max_unresolved_pct=args.max_unresolved_pct,
             qc_file=args.qc_output,
             label=args.label,
+            count_column=args.count_column,
         )
         logging.info("Conversion completed successfully")
     except Exception as exc:

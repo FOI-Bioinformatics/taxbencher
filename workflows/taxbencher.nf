@@ -26,37 +26,80 @@ include { pooledName             } from '../subworkflows/local/utils_nfcore_taxb
 */
 
 //
-// Inspect an input file once and return
-//   standardised: whether it already is a taxpasta standardised profile. A .tsv/.txt file whose
-//                 header row contains the 'taxonomy_id' and 'count' columns is considered
-//                 standardised; anything else is sent through taxpasta (DIAMOND and MEGAN6 raw
-//                 outputs are also tab separated text files, so the extension alone is not enough).
-//   lineage:      whether it has both lineage columns that bin/taxpasta_to_bioboxes.py needs to
-//                 work without a taxdump (LineageColumnResolver.available).
-// The header of remote files is not read: they are judged by extension only and count as lacking
-// lineage columns. The same applies to local files whose header cannot be read.
+// Column name without byte order mark, surrounding blanks and quotes. Must agree with column_name() in
+// bin/taxpasta_to_bioboxes.py; both compare the names without regard to case.
 //
-def inspectProfile(input_file) {
-    def name = input_file.name.toLowerCase()
-    if (!(name.endsWith('.tsv') || name.endsWith('.txt'))) {
-        return [standardised: false, lineage: false]
-    }
-    if (input_file.toString() ==~ /^[a-zA-Z][a-zA-Z0-9+.-]*:\/\/.*/ ) {
-        return [standardised: true, lineage: false]
+def columnName(String text) {
+    return text.replace('\uFEFF', '').trim().replaceAll('^"|"$', '').trim()
+}
+
+//
+// Whether taxpasta output may have this file name: .tsv or .txt, also gzipped
+//
+def isTableName(String name) {
+    return name.toLowerCase() ==~ /.*\.(tsv|txt)(\.gz)?/
+}
+
+//
+// Column names in the first line of a .tsv or .txt file (local or remote, also gzipped), or [] for other
+// files and if the line cannot be read
+//
+def readColumns(input_file) {
+    if (!isTableName(input_file.name)) {
+        return []
     }
     def header = null
     try {
-        input_file.withReader { reader -> header = reader.readLine() }
+        def stream = input_file.newInputStream()
+        def text = input_file.name.toLowerCase().endsWith('.gz') ? new java.util.zip.GZIPInputStream(stream) : stream
+        header = text.withReader('UTF-8') { reader -> reader.readLine() }
     } catch (Exception e) {
-        log.warn "[TAXBENCHER] Could not read header of ${input_file}: ${e.message}; assuming taxpasta format"
+        log.warn "[TAXBENCHER] Could not read the header of ${input_file.toUriString()} (${e.message ?: e}); assuming taxpasta format because of the file extension"
     }
-    if (header == null) {
+    return header == null ? [] : header.split('\t', -1).collect { column -> columnName(column) }
+}
+
+//
+// Decide from the name and the columns (readColumns) of an input file
+//   standardised: whether it already is a taxpasta standardised profile. A .tsv/.txt file with a
+//                 'taxonomy_id' column and the count column of this sample (meta.count_column, or 'count')
+//                 is considered standardised; anything else is sent through taxpasta (DIAMOND and MEGAN6
+//                 raw outputs are also tab separated text files, so the extension alone is not enough).
+//   lineage:      whether it has both lineage columns that bin/taxpasta_to_bioboxes.py needs to
+//                 work without a taxdump (LineageColumnResolver.available).
+// Files whose header could not be read are judged by extension only and count as lacking lineage columns.
+//
+def inspectProfile(meta, input_file, List columns) {
+    def names = columns.collect { column -> column.toLowerCase() }
+    def table = isTableName(input_file.name)
+    if (table && !columns) {
         return [standardised: true, lineage: false]
     }
-    def columns = header.split('\t').toList()
-    def names = columns.collect { column -> column.trim().toLowerCase() }
-    def standardised = names.containsAll(['taxonomy_id', 'count'])
-    return [standardised: standardised, lineage: standardised && columns.containsAll(['id_lineage', 'rank_lineage'])]
+    // raw Bracken output also has a taxonomy_id column
+    def bracken = names.contains('taxonomy_lvl') && !names.contains('count')
+    if (!table || !names.contains('taxonomy_id') || bracken) {
+        if (meta.count_column) {
+            error(
+                "${meta.label}: count_column '${meta.count_column}' is set for ${input_file.name}, which is not a taxpasta table. " +
+                "It applies only to .tsv or .txt files (also gzipped) with a taxonomy_id column; leave it empty for raw profiler output."
+            )
+        }
+        return [standardised: false, lineage: false]
+    }
+    // ANNOTATION_COLUMNS in bin/taxpasta_to_bioboxes.py
+    def annotations = ['taxonomy_id', 'name', 'rank', 'id_lineage', 'rank_lineage', 'lineage']
+    def count_columns = columns.findAll { column -> !(column.toLowerCase() in annotations) }
+    def wanted = meta.count_column ?: 'count'
+    if (!count_columns.any { column -> column.equalsIgnoreCase(wanted) }) {
+        error(
+            "${meta.label}: the taxpasta table ${input_file.name} has no count column '${wanted}' " +
+            "(count columns: ${count_columns.join(', ') ?: 'none'}). " +
+            (meta.count_column
+                ? "Correct count_column in the samplesheet, or leave it empty if the counts are in a column named 'count'."
+                : "If it has one column per sample, name the column of this sample in the samplesheet column count_column.")
+        )
+    }
+    return [standardised: true, lineage: names.containsAll(['id_lineage', 'rank_lineage'])]
 }
 
 //
@@ -114,8 +157,13 @@ workflow TAXBENCHER {
     def ch_versions = channel.empty()
     def ch_multiqc_files = channel.empty()
 
-    // The header of every input file is read once, for the two decisions below
-    def ch_inspected = ch_input.map { meta, input_file -> [meta, input_file, inspectProfile(input_file)] }
+    // The header of every input file is read once, for the two decisions below. Several rows may refer to
+    // the same file.
+    def file_columns = [:]
+    def ch_inspected = ch_input.map { meta, input_file ->
+        def columns = file_columns.computeIfAbsent(input_file) { path -> readColumns(path) }
+        [meta, input_file, inspectProfile(meta, input_file, columns)]
+    }
 
     //
     // MODULE: Prepare one NCBI taxdump for the gold standard check and the lineage lookups of every

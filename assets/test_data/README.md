@@ -9,6 +9,8 @@ All test inputs are small, synthetic profiles restricted to a handful of taxa.
 | `samplesheet_realistic.csv`, `taxpasta/realistic_*.tsv` | `-profile test_realistic` | Larger profiles (~50 taxa incl. strains) for sample `test1` |
 | `samplesheet_multisample.csv`, `gold_standard_multisample.bioboxes` | `-profile test_multisample` | The realistic profiles listed for two samples `sA` and `sB`, with two kraken2 variants (the `dbB` variant uses the Centrifuge profile) |
 | `samplesheet_multisample_partial_variant.csv` | `tests/multisample.nf.test` | As above, with a `variant` on only one of the two kraken2 rows |
+| `samplesheet_multisample_wide.csv`, `taxpasta/multisample_kraken2.tsv`(`.gz`) | `tests/multisample.nf.test` | One taxpasta table with a column per sample: `sA` holds the realistic Kraken2 and `sB` the realistic Centrifuge counts; taxonomy ID 999999, which is not in the taxonomy, occurs only in `sC` |
+| `samplesheet_bad_count_column.csv` | `tests/input_validation.nf.test` | A `count_column` value with shell characters |
 | `samplesheet_raw_spelling.csv` | `tests/results.nf.test` | The raw Kraken2 and MetaPhlAn outputs with the classifier names `Kraken2` and `MetaPhlAn4` |
 | `gold_standard.bioboxes` | `test` | Truth for `test_sample` (Francisellaceae composition) |
 | `gold_standard_raw.bioboxes` | `test_raw` | Truth for `test_sample` matching the raw profiler outputs |

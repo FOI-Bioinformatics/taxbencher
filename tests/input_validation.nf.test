@@ -42,6 +42,24 @@ nextflow_pipeline {
         }
     }
 
+    test("rejects shell characters in count_column") {
+
+        when {
+            params {
+                outdir = "$outputDir"
+                input  = "$projectDir/assets/test_data/samplesheet_bad_count_column.csv"
+            }
+        }
+
+        then {
+            def log_text = (workflow.stdout + workflow.stderr).join('\n')
+            assertAll(
+                { assert workflow.failed },
+                { assert log_text.contains('count_column (column with the counts of this sample') }
+            )
+        }
+    }
+
     test("rejects classifier and variant combinations with the same pooled name") {
 
         when {

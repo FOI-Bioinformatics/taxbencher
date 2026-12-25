@@ -43,4 +43,32 @@ nextflow_pipeline {
             )
         }
     }
+
+    test("one table with a count column per sample is used for two samples") {
+
+        when {
+            params {
+                outdir = "$outputDir"
+                input  = "$projectDir/assets/test_data/samplesheet_multisample_wide.csv"
+            }
+        }
+
+        then {
+            assert workflow.success
+            def profile = { file -> path(file).readLines().findAll { line -> !line.startsWith('@SampleID') } }
+            def converted = { label -> profile("$outputDir/taxpasta_to_bioboxes/${label}.bioboxes") }
+            // conversions of the two single-sample files from which the table was made
+            def expected = { number -> profile("$projectDir/modules/local/opal_per_sample/testdata/prediction_realistic${number}.bioboxes") }
+            assertAll(
+                { assert converted('sA_kraken2_tsv') == expected(1) },
+                { assert converted('sB_kraken2_tsv') == expected(3) },
+                { assert expected(1) != expected(3) },
+                // the same table, gzipped
+                { assert converted('sA_kraken2_gz') == expected(1) },
+                { assert converted('sB_kraken2_gz') == expected(3) },
+                { assert workflow.trace.succeeded().count { task -> task.name.contains('TAXPASTA_STANDARDISE') } == 0 },
+                { assert workflow.trace.succeeded().count { task -> task.name.contains('OPAL_PER_SAMPLE') } == 2 }
+            )
+        }
+    }
 }

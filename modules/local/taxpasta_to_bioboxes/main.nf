@@ -38,6 +38,8 @@ process TAXPASTA_TO_BIOBOXES {
     // abundance_mode column overrides the guess for other cumulative profilers.
     def is_metaphlan = (meta.classifier ?: '').toString().toLowerCase().startsWith('metaphlan')
     def abundance_mode = meta.abundance_mode ?: (is_metaphlan ? 'clade' : 'direct')
+    // column of the sample in a table with one column per sample
+    def count_arg = meta.count_column ? "--count-column ${meta.count_column}" : ''
     def taxdump_dir = taxdump instanceof List ? (taxdump ? taxdump[0] : null) : taxdump
     def taxdump_arg = taxdump_dir ? "--taxdump ${taxdump_dir}" : ''
 
@@ -70,6 +72,7 @@ process TAXPASTA_TO_BIOBOXES {
         --version-bioboxes ${version_bioboxes} \\
         --label ${prefix} \\
         --qc-output ${prefix}_conversion_qc.tsv \\
+        ${count_arg} \\
         ${taxdump_arg} \\
         ${args} || status=\$?
     if [ "\$status" -ne 0 ]; then
