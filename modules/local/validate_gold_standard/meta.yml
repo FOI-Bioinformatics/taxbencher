@@ -11,7 +11,8 @@ tools:
       description: |
         Pipeline script (bin/validate_bioboxes.py) checking required headers, column layout, OPAL-supported
         ranks, TAXPATH structure, per-rank abundance sums and the presence of a @SampleID block for every
-        sample of the samplesheet. With a taxdump, merged NCBI taxonomy IDs are errors and unknown ones are
+        sample of the samplesheet. The evaluated samples need entries at the ranks OPAL uses to rank
+        classifiers (--opal-ranks in ext.args, by default superkingdom to species). With a taxdump, merged NCBI taxonomy IDs are errors and unknown ones are
         warnings. Fails on errors (--strict).
       homepage: https://github.com/FOI-Bioinformatics/taxbencher
       documentation: https://github.com/FOI-Bioinformatics/taxbencher/blob/main/docs/troubleshooting-gold-standard.md

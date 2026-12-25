@@ -14,6 +14,8 @@ Checks performed per sample block:
   * CAMI strain identifiers N.M (e.g. 1121391.1) only at strain rank
   * duplicated TAXIDs within a sample
   * content that is well formed but stops OPAL 1.0.13
+  * for the evaluated samples (--sample-id, by default all): an abundance above zero at one or
+    more of the ranks that OPAL uses to rank classifiers (--opal-ranks)
   * abundance sums *per rank* (CAMI semantics: each rank sums to <= 100 %)
 
 With --taxdump DIR, the taxonomy IDs of NCBI gold standards (TAXID and TAXPATH) are
@@ -46,7 +48,17 @@ from cami_profile import REQUIRED_COLUMNS, ProfileBlock, is_strain_id, read_bloc
 
 OPAL_RANKS = ["superkingdom", "phylum", "class", "order", "family", "genus", "species", "strain"]
 REQUIRED_HEADERS = ["SampleID", "Version", "Ranks"]
+DEFAULT_OPAL_RANKS = "superkingdom,species"  # default of opal.py -r
 RANK_SUM_TOLERANCE = 1.0  # percent
+
+
+def opal_rank_range(opal_ranks: str) -> List[str]:
+    """Ranks between the two given ones, in either order; empty if OPAL would not accept the value."""
+    ends = [rank.strip() for rank in opal_ranks.split(",")]
+    if len(ends) != 2 or any(rank not in OPAL_RANKS for rank in ends):
+        return []
+    low, high = sorted(OPAL_RANKS.index(rank) for rank in ends)
+    return OPAL_RANKS[low:high + 1]
 
 
 def uses_ncbi(block: ProfileBlock) -> bool:
@@ -54,7 +66,9 @@ def uses_ncbi(block: ProfileBlock) -> bool:
     return (block.headers.get("TaxonomyID") or "NCBI").upper().startswith("NCBI")
 
 
-def validate_block(block: ProfileBlock, errors: List[str], warnings: List[str], stats: Dict) -> None:
+def validate_block(block: ProfileBlock, errors: List[str], warnings: List[str], stats: Dict,
+                   ranking: List[str], evaluated: bool) -> None:
+    """Check one sample; ``ranking`` are the ranks OPAL uses to rank classifiers."""
     headers, columns = block.headers, block.columns
     ncbi = uses_ncbi(block)
     sample = headers.get("SampleID", "<unknown>")
@@ -109,6 +123,7 @@ def validate_block(block: ProfileBlock, errors: List[str], warnings: List[str], 
     unsupported_ranks = set()
     not_in_header_ranks = set()
     name_mismatches: List[int] = []
+    only_strain_ids = ncbi  # until a taxon with an NCBI taxonomy ID is found
 
     for lineno, row in zip(block.line_numbers, block.rows):
         if any(name not in row for name in REQUIRED_COLUMNS):
@@ -175,6 +190,7 @@ def validate_block(block: ProfileBlock, errors: List[str], warnings: List[str], 
             else:
                 rank_sums[rank] += pct
                 rank_counts[rank] += 1
+                only_strain_ids = only_strain_ids and (strain_id or pct == 0)
                 if pct == 0:
                     warnings.append(f"{prefix}Line {lineno}: zero abundance entry (ignored by OPAL)")
         except ValueError:
@@ -202,12 +218,20 @@ def validate_block(block: ProfileBlock, errors: List[str], warnings: List[str], 
         )
 
     present = {rank for rank, total in rank_sums.items() if total > 0}
-    if rank_sums and not present:
+    if not evaluated or not rank_sums:
+        pass  # OPAL ignores such a block, or the rows are reported above
+    elif not present:
         errors.append(f"{prefix}No taxon with an abundance above zero (OPAL cannot evaluate this sample)")
-    elif present == {"strain"}:
+    elif not present.intersection(ranking):
         errors.append(
-            f"{prefix}Entries only at strain rank: OPAL ranks classifiers from superkingdom to species and stops "
-            f"without them. Derive the higher ranks with fix_gold_standard.py --fill-higher-ranks"
+            f"{prefix}No abundance above zero at the ranks {ranking[0]},{ranking[-1]} (--opal_ranks), which OPAL uses "
+            f"to rank classifiers; it stops without them. Derive higher ranks with fix_gold_standard.py "
+            f"--fill-higher-ranks, or choose another range with --opal_ranks"
+        )
+    elif only_strain_ids:
+        errors.append(
+            f"{prefix}The sample has only strain identifiers of the form N.M, which no profiler reports; OPAL stops "
+            f"without a true positive. Derive higher ranks with fix_gold_standard.py --fill-higher-ranks"
         )
 
     for rank in header_ranks or sorted(rank_sums):
@@ -309,7 +333,7 @@ def check_taxids(input_file: Path, blocks: List[ProfileBlock], taxdump: Path, er
 
 
 def validate_bioboxes(input_file: Path, expected_samples: List[str] = None,
-                      taxdump: Optional[Path] = None) -> Tuple[bool, List[str], List[str], Dict]:
+                      taxdump: Optional[Path] = None, opal_ranks: Optional[str] = None) -> Tuple[bool, List[str], List[str], Dict]:
     errors: List[str] = []
     warnings: List[str] = []
     stats: Dict = {}
@@ -325,9 +349,15 @@ def validate_bioboxes(input_file: Path, expected_samples: List[str] = None,
     if not blocks:
         return False, ["No sample blocks found; the file is empty or has only comments"], [], stats
 
+    ranking = opal_rank_range(opal_ranks or DEFAULT_OPAL_RANKS)
+    if not ranking:
+        ranking = opal_rank_range(DEFAULT_OPAL_RANKS)
+        warnings.append(f"Invalid rank range {opal_ranks!r}; OPAL uses {DEFAULT_OPAL_RANKS} instead")
+
     with_names = False
     for block in blocks:
-        validate_block(block, errors, warnings, stats)
+        evaluated = not expected_samples or block.headers.get("SampleID") in expected_samples
+        validate_block(block, errors, warnings, stats, ranking, evaluated)
         # OPAL keeps the column positions of earlier blocks
         if with_names and block.columns and "TAXPATHSN" not in block.columns:
             errors.append(f"[{block.headers.get('SampleID', '<unknown>')}] TAXPATHSN column missing, although an "
@@ -381,13 +411,17 @@ Reference: https://github.com/bioboxes/rfc/tree/master/data-format
     parser.add_argument("--taxdump", type=Path, default=None,
                         help="Extracted NCBI taxdump directory (nodes.dmp, merged.dmp): report merged taxonomy "
                              "IDs as errors and unknown ones as warnings")
+    parser.add_argument("--opal-ranks", default=None, metavar="HIGHEST,LOWEST",
+                        help="Rank range given to OPAL with -r; the evaluated samples need an abundance above zero "
+                             f"in it (default: {DEFAULT_OPAL_RANKS})")
     parser.add_argument("--quiet", action="store_true", help="Only print the verdict and problems")
     parser.add_argument("--version", action="version", version="%(prog)s 2.0.0")
     args = parser.parse_args()
 
     print(f"Validating: {args.input_file}")
     print("-" * 60)
-    is_valid, errors, warnings, stats = validate_bioboxes(args.input_file, args.sample_id, args.taxdump)
+    is_valid, errors, warnings, stats = validate_bioboxes(args.input_file, args.sample_id, args.taxdump,
+                                                           args.opal_ranks)
 
     if stats and not args.quiet:
         print("\nStatistics:")

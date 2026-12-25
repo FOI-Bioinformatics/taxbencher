@@ -54,12 +54,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   number of elements than `TAXPATH` (with a warning).
 - `comparative_analysis.py` and `fix_gold_standard.py` dropped such rows. The profile format is now read by one
   module, `bin/cami_profile.py`. `fix_gold_standard.py` leaves strain rows with `N.M` identifiers unchanged and
-  counts them once in the higher ranks that it fills.
-- `validate_bioboxes.py` accepted some files that OPAL 1.0.13 cannot evaluate, which are now errors: only zero
-  abundances, entries only at strain rank, a two-element `TAXPATH` with an empty first element, and whitespace or
+  counts them once in the higher ranks that it fills. Of several columns with the same name, all scripts now use the
+  last, as OPAL does.
+- `fix_gold_standard.py` reads a column with an unrecognised name as the abundance only if it is the only such column,
+  and otherwise stops, instead of using the last field of each row.
+- `validate_bioboxes.py` accepted some files that OPAL 1.0.13 cannot evaluate, which are now errors: an evaluated
+  sample without an abundance above zero at the ranks of `--opal_ranks` (default: superkingdom to species) or with
+  `N.M` identifiers only, a two-element `TAXPATH` with an empty first element, and whitespace or
   lower case in required column names or whitespace around header keys, taxonomy IDs and ranks.
 - The per-taxon table (`*_diff_taxa.tsv`) listed correct predictions as false positives at ranks for which the gold
-  standard has no entries. These ranks are now left out, as in OPAL, and named in the log.
+  standard has no entries. These ranks are now left out, as in OPAL, and named in the report and the log.
 
 ## v1.5.0 - 2026-11-08
 

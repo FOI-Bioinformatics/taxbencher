@@ -117,6 +117,48 @@ nextflow_process {
 
     }
 
+    test("validate gold standard - entries only at strain rank should fail with the default OPAL ranks") {
+
+        when {
+            process {
+                """
+                input[0] = file('${moduleDir}/testdata/strain_only.bioboxes', checkIfExists: true)
+                input[1] = ['s']
+                input[2] = []
+                """
+            }
+        }
+
+        then {
+            assertAll(
+                { assert process.failed },
+                { assert (process.stdout + process.stderr).join('\n').contains('superkingdom,species (--opal_ranks)') }
+            )
+        }
+
+    }
+
+    test("validate gold standard - entries only at strain rank are valid with matching OPAL ranks") {
+
+        when {
+            params {
+                opal_ranks = 'species,strain'
+            }
+            process {
+                """
+                input[0] = file('${moduleDir}/testdata/strain_only.bioboxes', checkIfExists: true)
+                input[1] = ['s']
+                input[2] = []
+                """
+            }
+        }
+
+        then {
+            assert process.success
+        }
+
+    }
+
     test("validate gold standard - valid file with taxdump") {
 
         setup {

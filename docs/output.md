@@ -189,8 +189,8 @@ placeholder page is written.
 | status       | `TP` (in both), `FP` (classifier only) or `FN` (gold standard only)               |
 
 The table covers only the ranks for which the sample has entries with an abundance above zero in the gold standard,
-the same ranks that OPAL evaluates. Predictions at other ranks are left out, and the log of the task names these
-ranks. Strain identifiers of the form `N.M` in CAMI gold standards are not NCBI taxonomy IDs, so profilers cannot
+the same ranks that OPAL evaluates. Predictions at other ranks are left out, and the comparison report and the log
+of the task name these ranks. Strain identifiers of the form `N.M` in CAMI gold standards are not NCBI taxonomy IDs, so profilers cannot
 report them and they are counted as `FN` at strain rank.
 
 The table and the TP/FP/FN counts in the report use the unfiltered, unnormalised profiles, whatever the values of

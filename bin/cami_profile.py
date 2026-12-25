@@ -65,11 +65,12 @@ def _parse_header(line: str, lineno: int, block: ProfileBlock) -> None:
     block.headers[known or key.strip()] = value.strip()
 
 
-def _parse_row(line: str, lineno: int, block: ProfileBlock) -> Dict[str, str]:
+def _parse_row(line: str, lineno: int, block: ProfileBlock, columns: List[str]) -> Dict[str, str]:
     fields = line.split("\t")
     if not block.columns:
         if not block.rows:
             block.errors.append(f"Line {lineno}: data row before the @@ column header line (OPAL rejects this)")
+    if not columns:
         # Plain tables: TAXID, RANK, [TAXPATH, [TAXPATHSN,]] PERCENTAGE
         leading = ["TAXID", "RANK", "TAXPATH", "TAXPATHSN"][:max(len(fields) - 1, 0)]
         row = dict(zip(leading, fields))
@@ -79,7 +80,7 @@ def _parse_row(line: str, lineno: int, block: ProfileBlock) -> Dict[str, str]:
 
     row, missing = {}, []
     # The last of several columns with one name counts, as in OPAL
-    for name, index in {name: index for index, name in enumerate(block.columns)}.items():
+    for name, index in {name: index for index, name in enumerate(columns)}.items():
         if index < len(fields):
             row[name] = fields[index]
         elif name in OPAL_COLUMNS:
@@ -88,16 +89,21 @@ def _parse_row(line: str, lineno: int, block: ProfileBlock) -> Dict[str, str]:
             row[name] = ""
     if missing:
         block.errors.append(f"Line {lineno}: no value for {', '.join(missing)} "
-                            f"(expected {len(block.columns)} columns, got {len(fields)})")
-    elif len(fields) > len(block.columns):
-        block.errors.append(f"Line {lineno}: expected {len(block.columns)} columns, got {len(fields)}")
+                            f"(expected {len(columns)} columns, got {len(fields)})")
+    elif len(fields) > len(columns):
+        block.errors.append(f"Line {lineno}: expected {len(columns)} columns, got {len(fields)}")
     return row
 
 
 def read_blocks(path: Union[str, Path]) -> List[ProfileBlock]:
-    """Return the sample blocks of a profile; a header line after data rows starts a new block."""
+    """Return the sample blocks of a profile; a header line after data rows starts a new block.
+
+    Rows of a block without @SampleID and @@ line are read with the columns of the preceding
+    block, so that a repair script can attach them to it.
+    """
     blocks: List[ProfileBlock] = []
     block = ProfileBlock()
+    previous_columns: List[str] = []
     with open(path, encoding="utf-8") as handle:  # universal newlines, as in OPAL
         for lineno, raw in enumerate(handle, 1):
             line = raw.rstrip("\n")
@@ -110,13 +116,15 @@ def read_blocks(path: Union[str, Path]) -> List[ProfileBlock]:
             elif line.startswith("@"):
                 if block.rows:
                     blocks.append(block)
+                    previous_columns = block.columns or previous_columns
                     block = ProfileBlock()
                 elif block.columns:
                     block.errors.append(
                         f"Line {lineno}: header line after the @@ column header (OPAL rejects this): {line}")
                 _parse_header(line, lineno, block)
             else:
-                block.rows.append(_parse_row(line, lineno, block))
+                columns = block.columns or ([] if "SampleID" in block.headers else previous_columns)
+                block.rows.append(_parse_row(line, lineno, block, columns))
                 block.line_numbers.append(lineno)
     if block.headers or block.columns or block.rows or block.errors:
         blocks.append(block)

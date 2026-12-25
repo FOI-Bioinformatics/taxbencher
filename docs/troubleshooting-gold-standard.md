@@ -23,7 +23,9 @@ python3 bin/validate_bioboxes.py gold_standard.bioboxes
 **Cause:** The column header lists a column that OPAL reads (TAXID, RANK, TAXPATH, TAXPATHSN or PERCENTAGE), but the
 data row has no such field. Other columns, such as `_CAMI_GENOMEID`, may be missing at the end of a row.
 
-**Fix:**
+**Fix:** Add a missing TAXID, RANK or PERCENTAGE by hand; `fix_gold_standard.py` cannot derive these values and skips
+such rows with a warning. Missing TAXPATH and TAXPATHSN values are rebuilt by the script if the row has a value in the
+PERCENTAGE column:
 
 ```bash
 python3 bin/fix_gold_standard.py \
@@ -67,8 +69,9 @@ meaningless. `validate_bioboxes.py` reports the per-rank sums; fix with
 
 Simulated datasets often provide the truth at the species or strain level only. OPAL and the per-taxon comparison
 evaluate only the ranks that have entries in the gold standard, so the higher ranks are missing from the results.
-A gold standard with entries only at strain rank is rejected, because OPAL stops when none of the ranks from
-superkingdom to species can be evaluated. Derive the higher ranks from the leaves:
+OPAL stops when the gold standard has no entries at the ranks used to rank classifiers (`--opal_ranks`, by default
+superkingdom to species). The validator therefore rejects, for example, a gold standard with entries only at strain rank,
+unless `--opal_ranks` includes this rank (`--opal-ranks` when the script is run by hand). Derive the higher ranks from the leaves:
 
 ```bash
 python3 bin/fix_gold_standard.py -i truth_species.tsv -o gold_standard.bioboxes \
@@ -182,7 +185,7 @@ The enhanced `validate_bioboxes.py` script checks:
 - Missing required headers (@SampleID, @Version, @Ranks)
 - Missing required columns (TAXID, RANK, TAXPATH, PERCENTAGE)
 - Data rows without a value for a column that OPAL reads, or with more fields than columns
-- Samples without an abundance above zero, or with entries only at strain rank
+- Evaluated samples (`--sample-id`, by default all) without an abundance above zero at the ranks of `--opal-ranks`
 - Unsupported ranks in data (root, no rank, unknown, cellular root, domain, kingdom, subspecies)
 
 ✓ **Data Quality Issues:**

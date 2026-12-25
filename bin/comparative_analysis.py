@@ -227,6 +227,12 @@ def read_bioboxes(path: Path, sample_id: Optional[str] = None) -> "pd.DataFrame"
     return df[["TAXID", "RANK", "PERCENTAGE", "name"]]
 
 
+def ranks_without_truth(gold_df: "pd.DataFrame", profile: "pd.DataFrame") -> List[str]:
+    """Ranks with an abundance above zero in the profile but not in the gold standard."""
+    gold, predicted = (set(df.loc[df["PERCENTAGE"] > 0, "RANK"]) for df in (gold_df, profile))
+    return sorted(predicted - gold, key=lambda r: RANK_ORDER.index(r) if r in RANK_ORDER else len(RANK_ORDER))
+
+
 def perform_differential_abundance(gold_df: "pd.DataFrame", profiles: Dict[str, "pd.DataFrame"],
                                    output_file: Path, min_abs: float = 0.0) -> "pd.DataFrame":
     """Per-taxon comparison of each profile with the gold standard.
@@ -238,10 +244,10 @@ def perform_differential_abundance(gold_df: "pd.DataFrame", profiles: Dict[str, 
     records = []
     gold_ranks = set(gold_df.loc[gold_df["PERCENTAGE"] > 0, "RANK"])
     for label, prof in profiles.items():
-        skipped = set(prof.loc[prof["PERCENTAGE"] > 0, "RANK"]) - gold_ranks
+        skipped = ranks_without_truth(gold_df, prof)
         if skipped:
             log(f"{label}: ranks not compared, as the gold standard has no entries for them: "
-                f"{', '.join(sorted(skipped, key=lambda r: RANK_ORDER.index(r) if r in RANK_ORDER else 99))}")
+                f"{', '.join(skipped)}")
         prof = prof[prof["RANK"].isin(gold_ranks)]
         merged = pd.merge(
             gold_df.rename(columns={"PERCENTAGE": "expected_pct", "name": "name_gs"}),
@@ -336,7 +342,8 @@ def write_multiqc_table(wide: Optional["pd.DataFrame"], sample_id: str, labels: 
 # --------------------------------------------------------------------------------------
 def create_comparison_report(sample_id: str, labels: List[str], wide: Optional["pd.DataFrame"],
                              diff_df: Optional["pd.DataFrame"], pca_file: Path, diff_file: Path,
-                             output_file: Path) -> None:
+                             output_file: Path, skipped_ranks: Optional[Dict[str, List[str]]] = None,
+                             no_diff_reason: str = "no taxa to compare") -> None:
     log("Creating comparison report...")
     figs_html: List[str] = []
     table_html = "<p><em>No OPAL metrics available.</em></p>"
@@ -358,7 +365,7 @@ def create_comparison_report(sample_id: str, labels: List[str], wide: Optional["
         show_cols = ["tool", "rank"] + [m for m in SUMMARY_METRICS if m in wide.columns]  # sample column omitted (single sample)
         table_html = wide[show_cols].to_html(index=False, float_format=lambda v: f"{v:.4g}", classes="metrics", border=0)
 
-    diff_html = "<p><em>Per-taxon comparison not available (no profiles were provided).</em></p>"
+    diff_html = f"<p><em>Per-taxon comparison not available: {no_diff_reason}.</em></p>"
     if diff_df is not None and not diff_df.empty:
         counts = diff_df.groupby(["classifier", "rank", "status"]).size().unstack(fill_value=0)
         diff_html = (
@@ -366,6 +373,11 @@ def create_comparison_report(sample_id: str, labels: List[str], wide: Optional["
             "predicted but absent from it (FP) or missed (FN), for the ranks present in the gold standard:</p>"
             + counts.to_html(classes="metrics", border=0)
         )
+
+    skipped_lines = [f"<li>{label}: {', '.join(ranks)}</li>" for label, ranks in (skipped_ranks or {}).items() if ranks]
+    if skipped_lines:
+        diff_html += ("<p>Predicted ranks that are not compared, because the gold standard has no entries for them:</p>"
+                      f"<ul>{''.join(skipped_lines)}</ul>")
 
     html = f"""<!DOCTYPE html>
 <html><head><meta charset="utf-8"><title>Classifier Comparison - {sample_id}</title>
@@ -451,6 +463,8 @@ def main() -> None:
         create_placeholder_pca(args.sample_id, labels, pca_html, "OPAL metrics were not found.")
 
     diff_df = None
+    skipped_ranks: Dict[str, List[str]] = {}
+    no_diff_reason = "no taxa to compare"
     if args.bioboxes:
         if len(args.bioboxes) != len(labels):
             log(f"WARNING: {len(args.bioboxes)} profiles for {len(labels)} labels; using file names as labels")
@@ -469,15 +483,22 @@ def main() -> None:
                 log(f"Loaded profile {label}: {len(profiles[label])} taxa")
             except Exception as exc:
                 log(f"WARNING: could not read {path}: {exc}")
-        if profiles and not gold_df.empty:
-            diff_df = perform_differential_abundance(gold_df, profiles, diff_tsv, args.diff_min_abs)
+        if gold_df.empty:
+            no_diff_reason = f"the gold standard has no entries for sample {args.sample_id}"
+        elif not profiles:
+            no_diff_reason = "the classifier profiles could not be read"
         else:
-            create_placeholder_diff_taxa(diff_tsv, "gold standard or profiles could not be parsed")
+            skipped_ranks = {label: ranks_without_truth(gold_df, prof) for label, prof in profiles.items()}
+            diff_df = perform_differential_abundance(gold_df, profiles, diff_tsv, args.diff_min_abs)
     else:
-        create_placeholder_diff_taxa(diff_tsv, "no classifier profiles were provided (--bioboxes)")
+        no_diff_reason = "no classifier profiles were provided (--bioboxes)"
+    if diff_df is None:
+        log(f"No per-taxon comparison: {no_diff_reason}")
+        create_placeholder_diff_taxa(diff_tsv, no_diff_reason)
 
     write_multiqc_table(wide, args.sample_id, labels, args.summary_rank, mqc_tsv)
-    create_comparison_report(args.sample_id, labels, wide, diff_df, pca_html, diff_tsv, comparison_html)
+    create_comparison_report(args.sample_id, labels, wide, diff_df, pca_html, diff_tsv, comparison_html,
+                             skipped_ranks, no_diff_reason)
 
     for f in (pca_html, diff_tsv, comparison_html, wide_tsv, mqc_tsv):
         log(f"Created: {f}")

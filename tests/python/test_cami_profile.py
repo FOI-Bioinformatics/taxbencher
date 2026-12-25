@@ -144,13 +144,53 @@ def test_short_name_path_is_a_warning(validator, write):
 
 @pytest.mark.parametrize("rows, message", [
     (ecoli_row("superkingdom", 0.0), "above zero"),            # OPAL: no profile could be evaluated
-    (strain_row("562.1", 100), "only at strain rank"),         # OPAL: no metrics for its ranking
+    (strain_row("562.1", 100), "superkingdom,species"),        # OPAL: no metrics for its ranking
     (ecoli_row("superkingdom") + "1224\tphylum\t|1224\t|P\t100\n", "empty first element"),  # OPAL: IndexError
     (ecoli_row("superkingdom").replace("\tsuperkingdom\t", "\tsuperkingdom \t"), "whitespace"),  # OPAL: KeyError
 ])
 def test_content_that_stops_opal_is_an_error(validator, write, rows, message):
     ok, errors, _, _ = validator.validate_bioboxes(write(HEADER.format(sid="s") + COLUMNS + rows))
     assert not ok and any(message in e for e in errors), errors
+
+
+PLAIN_STRAIN = "83333\tstrain\t2|562|83333\tBacteria|E. coli|K-12\t100\n"
+
+
+@pytest.mark.parametrize("rows, opal_ranks, valid", [
+    (PLAIN_STRAIN, None, False),
+    (PLAIN_STRAIN, "superkingdom,species", False),
+    (PLAIN_STRAIN, "species,strain", True),
+    (PLAIN_STRAIN, "strain, genus", True),  # OPAL accepts either order and spaces
+    (PLAIN_STRAIN, "species", False),       # not a range: OPAL uses its default
+    (ecoli_row("genus"), None, True),
+    (ecoli_row("genus"), "species,strain", False),
+    (ecoli_row("genus") + ecoli_row("species", 0), "species,strain", False),
+    # No profiler reports N.M identifiers, so OPAL stops for want of a true positive
+    (strain_row("562.1", 100), "species,strain", False),
+])
+def test_gold_standard_needs_entries_in_the_opal_rank_range(validator, write, rows, opal_ranks, valid):
+    gold = write(HEADER.format(sid="s") + COLUMNS + rows)
+    ok, errors, _, _ = validator.validate_bioboxes(gold, ["s"], opal_ranks=opal_ranks)
+    assert ok is valid, errors
+    if not valid:
+        assert any("--opal_ranks" in e or "only strain identifiers" in e for e in errors)
+
+
+@pytest.mark.parametrize("rows", [PLAIN_STRAIN, ecoli_row("superkingdom", 0)])
+def test_samples_that_are_not_evaluated_need_no_evaluable_entries(validator, write, rows):
+    gold = write(HEADER.format(sid="s") + COLUMNS + ecoli_row("species") + HEADER.format(sid="t") + COLUMNS + rows)
+    ok, errors, _, _ = validator.validate_bioboxes(gold, ["s"])
+    assert ok, errors
+    for expected in (["s", "t"], None):
+        ok, errors, _, _ = validator.validate_bioboxes(gold, expected)
+        assert not ok and any("[t]" in e for e in errors)
+
+
+def test_rank_range_is_a_command_line_option(write):
+    gold = write(HEADER.format(sid="s") + COLUMNS + PLAIN_STRAIN)
+    command = [sys.executable, str(BIN / "validate_bioboxes.py"), "--strict", str(gold)]
+    assert subprocess.run(command, capture_output=True).returncode == 1
+    assert subprocess.run(command + ["--opal-ranks", "species,strain"], capture_output=True).returncode == 0
 
 
 def test_outdated_ids_in_n_m_rows_are_only_a_warning(validator, merged_taxonomy, write):
@@ -210,6 +250,40 @@ def test_fixer_reads_tables_without_column_line(fixer, write):
     assert rows == [(562, "species", 60.0), (1280, "species", 40.0)]
 
 
+@pytest.mark.parametrize("sample_id", [None, "renamed"])
+@pytest.mark.parametrize("header", ["@Note:x\n" + COLUMNS, "@TaxonomyID:NCBI\n"])
+def test_fixer_keeps_rows_after_a_stray_header_in_their_sample(fixer, taxonomy_dir, write, tmp_path, capsys,
+                                                               header, sample_id):
+    """The rows after the header line have the column layout of the block, also without a second @@ line."""
+    source = write(HEADER.format(sid="s") + COLUMNS + ecoli_row("species", 60.0) + header
+                   + "1280\tspecies\t2|1280\tBacteria|S. aureus\t40\tgenome1\n"
+                   + (HEADER.format(sid="t") + COLUMNS + ecoli_row("species") if sample_id is None else ""))
+    out = tmp_path / "fixed"
+    fixer.fix_gold_standard(source, out, sample_id, fixer.DEFAULT_RANKS, taxonomy_dir, fill_higher=False,
+                            renormalise=False, taxonomy_db="NCBI", version="0.9.1")
+    first = out.read_text().split("@SampleID:")[1]
+    assert first.startswith((sample_id or "s") + "\n")
+    assert "562\tspecies" in first and "1280\tspecies" in first
+    assert "gold_standard" not in out.read_text()
+    assert "no @SampleID" in capsys.readouterr().out
+
+
+def test_fixer_uses_a_single_unrecognised_column_as_abundance(fixer, write, capsys):
+    source = write("@SampleID:s\n@@TAXID\tRANK\tABUNDANCE\n562\tspecies\t60\n")
+    assert fixer.parse_input(source)[0][1] == [(562, "species", 60.0)]
+    assert "ABUNDANCE" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("table", [
+    "@@TAXID\tRANK\tABUNDANCE\tGENOME\n562\tspecies\t60\t7\n",      # which column is the abundance?
+    "@@TAXID\tRANK\tTAXPATH\tABUNDANCE\n562\tspecies\t60\n",         # short row: TAXPATH or abundance?
+    "@@ID\tRANK\tPERCENTAGE\n562\tspecies\t60\n",
+])
+def test_fixer_stops_when_the_columns_are_ambiguous(fixer, write, table):
+    with pytest.raises(SystemExit, match="PERCENTAGE"):
+        fixer.parse_input(write("@SampleID:s\n" + table))
+
+
 # --------------------------------------------------------------------------- comparison
 def test_comparison_keeps_short_rows(comparer, cami_like):
     table = comparer.read_bioboxes(cami_like, "0")
@@ -251,6 +325,18 @@ def test_report_states_that_opal_settings_do_not_apply(comparer, tmp_path):
     assert "unfiltered, unnormalised" in text and "--opal_filter" in text
 
 
+def test_report_names_the_ranks_left_out(comparer, write, tmp_path):
+    text = HEADER.format(sid="s") + COLUMNS
+    gold = comparer.read_bioboxes(write(text + ecoli_row("species"), "gold"), "s")
+    prediction = comparer.read_bioboxes(write(text + ecoli_row("genus") + ecoli_row("family") + ecoli_row("species")))
+    skipped = {"k2": comparer.ranks_without_truth(gold, prediction), "mp4": comparer.ranks_without_truth(gold, gold)}
+    assert skipped == {"k2": ["family", "genus"], "mp4": []}
+    out = tmp_path / "report.html"
+    comparer.create_comparison_report("s", ["k2", "mp4"], None, None, tmp_path / "p", tmp_path / "d", out,
+                                      skipped_ranks=skipped)
+    assert "k2: family, genus" in out.read_text() and "mp4: " not in out.read_text()
+
+
 def test_samples_of_another_name_are_not_pooled(write, tmp_path):
     pytest.importorskip("sklearn")
     pytest.importorskip("plotly")
@@ -259,4 +345,7 @@ def test_samples_of_another_name_are_not_pooled(write, tmp_path):
     subprocess.run([sys.executable, str(BIN / "comparative_analysis.py"), "--opal-dir", str(tmp_path), "--gold-standard",
                     str(gold), "--sample-id", "c", "--labels", "k2", "--bioboxes", str(gold), "--output-prefix", "out"],
                    cwd=tmp_path, check=True, capture_output=True)
-    assert "# gold standard or profiles could not be parsed" in (tmp_path / "out_diff_taxa.tsv").read_text()
+    reason = "the gold standard has no entries for sample c"
+    assert reason in (tmp_path / "out_diff_taxa.tsv").read_text()
+    report = (tmp_path / "out_comparison.html").read_text()
+    assert reason in report and "no profiles were provided" not in report

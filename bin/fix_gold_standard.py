@@ -34,7 +34,7 @@ from typing import Dict, List, NamedTuple, Optional, Tuple, Union
 
 # shared helpers live next to this script in bin/
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from cami_profile import is_strain_id, read_blocks  # noqa: E402
+from cami_profile import OPAL_COLUMNS, is_strain_id, read_blocks  # noqa: E402
 from taxbencher_taxonomy import TaxonomyResolver, normalise_rank, select_rank_nodes  # noqa: E402
 
 DEFAULT_RANKS = ["superkingdom", "phylum", "class", "order", "family", "genus", "species", "strain"]
@@ -62,28 +62,41 @@ class StrainRow(NamedTuple):
     percentage: str
 
 
+def abundance_column(path: Path, columns: List[str]) -> str:
+    """Name of the abundance column; stops if the columns cannot be identified."""
+    if {"TAXID", "RANK", "PERCENTAGE"}.issubset(columns) or not columns:
+        return "PERCENTAGE"
+    unknown = [name for name in columns if name not in OPAL_COLUMNS]
+    if {"TAXID", "RANK"}.issubset(columns) and len(unknown) == 1:
+        print(f"Warning: column '{unknown[0]}' is read as PERCENTAGE")
+        return unknown[0]
+    sys.exit(f"ERROR: cannot identify the columns of {path} (found: {', '.join(columns)}); name them "
+             f"TAXID, RANK and PERCENTAGE in the @@ line")
+
+
 def parse_input(path: Path) -> List[Tuple[Dict[str, str], List[Union[Row, StrainRow]]]]:
     """Return one (headers, rows) block per @SampleID, rows being (taxid, rank, percentage) or StrainRow.
 
-    Files without @SampleID lines give a single block. Rows with a non-finite or negative
+    A block without an own @SampleID, e.g. after a stray header line between data rows, belongs to
+    the preceding sample. Files without @SampleID lines thus give a single block. Rows with a non-finite or negative
     percentage are reported and skipped.
     """
-    blocks = []
+    blocks: List[Tuple[Dict[str, str], List[Union[Row, StrainRow]]]] = []
+    columns: List[str] = []
     skipped = 0
     for block in read_blocks(path):
         for error in block.errors:
             print(f"Warning: {error}")
-        named = not block.columns or {"TAXID", "RANK", "PERCENTAGE"}.issubset(block.columns)
+        continued = bool(blocks) and "SampleID" not in block.headers
+        columns = block.columns or (columns if continued else [])
+        abundance = abundance_column(path, columns)
         rows: List[Union[Row, StrainRow]] = []
         for lineno, row in zip(block.line_numbers, block.rows):
             try:
-                if named:
-                    taxid, rank, pct = (row.get(name, "").strip() for name in ("TAXID", "RANK", "PERCENTAGE"))
-                elif len(row) >= 3:
-                    # column names are not usable: assume TAXID, RANK, ..., PERCENTAGE
-                    taxid, rank, *_, pct = (value.strip() for value in row.values())
-                else:
-                    raise ValueError("too few columns")
+                taxid, rank, pct = (row.get(name, "").strip() for name in ("TAXID", "RANK", abundance))
+                if not pct and abundance != "PERCENTAGE":
+                    sys.exit(f"ERROR: line {lineno} of {path} has no value for '{abundance}'; complete the row and "
+                             f"name the abundance column PERCENTAGE")
                 value = float(pct)
                 if not math.isfinite(value) or value < 0:
                     raise ValueError(f"percentage {pct!r} is not a finite non-negative number")
@@ -96,7 +109,13 @@ def parse_input(path: Path) -> List[Tuple[Dict[str, str], List[Union[Row, Strain
             except ValueError as exc:
                 print(f"Warning: skipping malformed line {lineno}: {row} ({exc})")
                 skipped += 1
-        blocks.append((block.headers, rows))
+        if continued:
+            if rows:
+                print(f"Warning: {len(rows)} row(s) from line {block.line_numbers[0]} on follow a header line, but no "
+                      f"@SampleID; they are kept in sample '{blocks[-1][0].get('SampleID', '')}'")
+            blocks[-1][1].extend(rows)
+        else:
+            blocks.append((block.headers, rows))
     if skipped:
         print(f"Skipped {skipped} malformed lines")
     return blocks
