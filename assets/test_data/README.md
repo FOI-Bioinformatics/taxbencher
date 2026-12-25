@@ -14,6 +14,7 @@ All test inputs are small, synthetic profiles restricted to a handful of taxa.
 | `gold_standard_realistic.bioboxes` | `test_realistic` | Truth for `test1` |
 | `samplesheet_lineage.csv`, `taxpasta/lineage_*.tsv`, `gold_standard_lineage.bioboxes` | `tests/input_validation.nf.test` | Two samples with taxpasta lineage columns, evaluated without a taxdump |
 | `samplesheet_lineage_no_rank.csv`, `samplesheet_lineage_mixed.csv` | `tests/input_validation.nf.test` | Profiles of which some lack a lineage column, so that a taxdump is needed |
+| `samplesheet_bad_pooled_name.csv` | `tests/input_validation.nf.test` | `kraken2` with variant `dbA` and a classifier `kraken2_dbA`, which give the same pooled name |
 | `samplesheet_bad_leading_dash.csv` | `tests/input_validation.nf.test` | A `variant` value that starts with `-` |
 | `truth/*.tsv` | fixture generation | Species/strain level compositions the gold standards are derived from |
 | `taxonomy/taxdump.tar.gz` | all profiles | Reduced NCBI taxonomy, see `taxonomy/README.md` |

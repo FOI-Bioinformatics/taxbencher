@@ -97,7 +97,7 @@ def load_metrics(files: List[Path]) -> pd.DataFrame:
     repeated = data.groupby(["sample", "classifier", "rank"])["tool"].transform("nunique") > 1
     for classifier in sorted(data.loc[repeated, "classifier"].unique()):
         log(f"WARNING: classifier '{classifier}' is listed more than once in a sample; those rows are reported "
-            "by label and not pooled over samples. Set the samplesheet 'variant' column to pool them.")
+            "by label and not pooled over samples. Give each such row a distinct samplesheet 'variant' to pool them.")
     data.loc[repeated, "classifier"] = data.loc[repeated, "tool"]
     # OPAL writes no F1 score when nothing is predicted at a rank (recall is still reported)
     if {"F1 score", "Completeness"}.issubset(data.columns):

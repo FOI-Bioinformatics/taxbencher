@@ -15,11 +15,7 @@ nextflow_pipeline {
 
         then {
             assert workflow.success
-            def lines = path("$outputDir/benchmark_summary/benchmark_summary.tsv").readLines()
-            def header = lines[0].split('\t').toList()
-            def species = lines.drop(1)
-                .collect { line -> [header, line.split('\t', -1).toList()].transpose().collectEntries() }
-                .findAll { row -> row.rank == 'species' && row.metric == 'Completeness' }
+            def species = BenchmarkSummary.speciesCompleteness(path("$outputDir/benchmark_summary/benchmark_summary.tsv").readLines())
             assertAll(
                 { assert species.collect { row -> row.classifier }.toSet() == ['kraken2_dbA', 'kraken2_dbB', 'metaphlan'] as Set },
                 { assert species.every { row -> row.n_samples == '2' } },
@@ -40,11 +36,7 @@ nextflow_pipeline {
 
         then {
             assert workflow.success
-            def lines = path("$outputDir/benchmark_summary/benchmark_summary.tsv").readLines()
-            def header = lines[0].split('\t').toList()
-            def species = lines.drop(1)
-                .collect { line -> [header, line.split('\t', -1).toList()].transpose().collectEntries() }
-                .findAll { row -> row.rank == 'species' && row.metric == 'Completeness' }
+            def species = BenchmarkSummary.speciesCompleteness(path("$outputDir/benchmark_summary/benchmark_summary.tsv").readLines())
             assertAll(
                 { assert species.collect { row -> row.classifier }.toSet() == ['kraken2', 'kraken2_dbB', 'metaphlan'] as Set },
                 { assert species.every { row -> row.n_samples == '2' } }

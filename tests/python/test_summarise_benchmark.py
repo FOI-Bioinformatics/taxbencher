@@ -107,7 +107,8 @@ def test_repeated_classifier_within_a_sample_stays_separate(summariser, tmp_path
     assert set(summary["classifier"]) == {"s1_kraken2", "s1_kraken2_db2"}
     warnings = [line for line in capsys.readouterr().err.splitlines() if "WARNING" in line]
     assert len(warnings) == 1       # once per classifier, not per sample or rank
-    assert "'kraken2'" in warnings[0] and "'variant' column" in warnings[0]
+    # the rows may already have a variant (the same one), so the advice is a distinct value per row
+    assert "'kraken2'" in warnings[0] and "distinct samplesheet 'variant'" in warnings[0]
 
 
 def test_no_warning_without_repeated_classifiers(summariser, wide_files, capsys):

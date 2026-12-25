@@ -42,6 +42,27 @@ nextflow_pipeline {
         }
     }
 
+    test("rejects classifier and variant combinations with the same pooled name") {
+
+        when {
+            params {
+                outdir        = "$outputDir"
+                input         = "$projectDir/assets/test_data/samplesheet_bad_pooled_name.csv"
+                gold_standard = "$projectDir/assets/test_data/gold_standard_multisample.bioboxes"
+            }
+        }
+
+        then {
+            def log_text = (workflow.stdout + workflow.stderr).join('\n')
+            assertAll(
+                { assert workflow.failed },
+                { assert log_text.contains("Pooled name 'kraken2_dbA'") },
+                { assert log_text.contains("classifier 'kraken2' with variant 'dbA'") },
+                { assert log_text.contains("classifier 'kraken2_dbA' without variant") }
+            )
+        }
+    }
+
     test("rejects GTDB with raw input") {
 
         when {

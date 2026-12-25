@@ -95,8 +95,10 @@ workflow PIPELINE_INITIALISATION {
     // and input_file is a resolved, existing path (taxpasta TSV or raw profiler output).
     //
     def samplesheet_file = file(input, checkIfExists: true)
+    def samplesheet_rows = samplesheetToList(input, "${projectDir}/assets/schema_input.json")
+    validatePooledNames(samplesheet_rows.collect { meta, _input_path -> meta })
     ch_samplesheet = channel
-        .fromList(samplesheetToList(input, "${projectDir}/assets/schema_input.json"))
+        .fromList(samplesheet_rows)
         .map { meta, input_path ->
             def resolved = resolveInputFile(input_path.toString(), samplesheet_file)
             def meta_out = meta + [ taxonomy_db: meta.taxonomy_db ?: 'NCBI' ]
@@ -175,6 +177,32 @@ workflow PIPELINE_COMPLETION {
 def validateInputParameters() {
     if (params.opal_filter != null && (params.opal_filter < 0 || params.opal_filter >= 100)) {
         error("--opal_filter must be a percentage in the range [0, 100), got ${params.opal_filter}")
+    }
+}
+
+//
+// Name under which BENCHMARK_SUMMARY pools a profile over samples: <classifier>_<variant>, or the
+// classifier alone. An empty variant cell is [] or null.
+//
+def pooledName(Map meta) {
+    return meta.variant ? "${meta.classifier}_${meta.variant}".toString() : meta.classifier
+}
+
+//
+// Different classifier/variant combinations with the same pooled name (e.g. kraken2 + dbA and a
+// classifier kraken2_dbA) would be averaged together in the cross-sample summary.
+//
+def validatePooledNames(List metas) {
+    metas.groupBy { meta -> pooledName(meta) }.each { name, rows ->
+        def combinations = rows.collect { meta ->
+            "classifier '${meta.classifier}' " + (meta.variant ? "with variant '${meta.variant}'" : 'without variant')
+        }.unique()
+        if (combinations.size() > 1) {
+            error(
+                "Pooled name '${name}' stands for more than one classifier/variant combination in the samplesheet: " +
+                "${combinations.join(' and ')}. Rename one of the classifier or variant values."
+            )
+        }
     }
 }
 

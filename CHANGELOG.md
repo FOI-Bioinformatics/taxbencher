@@ -10,8 +10,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Optional samplesheet column `variant` (e.g. a database). The cross-sample summary pools profiles under
   `<classifier>_<variant>`, so that two databases of one classifier are each summarised over samples. A warning is
   logged when a classifier is listed more than once in a sample without it. The profiler and abundance mode are
-  still derived from `classifier`.
+  still derived from `classifier`. A samplesheet in which two classifier/variant combinations give the same name
+  is rejected at start.
 - `test_multisample` profile (two samples) and `tests/multisample.nf.test`.
+
 ### Changed
 
 - Version bumped to 1.6.0dev after the 1.5.0 release.

@@ -66,8 +66,9 @@ sample2,sample2_kraken2_dbA,kraken2,dbA,/path/to/sample2_kraken2_dbA.tsv
 sample2,sample2_kraken2_dbB,kraken2,dbB,/path/to/sample2_kraken2_dbB.tsv
 ```
 
-Rows of a classifier without a `variant` form their own group under the classifier name. Avoid a `classifier`
-value that equals another row's `<classifier>_<variant>`, as both are pooled under one name. The
+Rows of a classifier without a `variant` form their own group under the classifier name. The pipeline stops at
+start if two classifier/variant combinations give the same name (e.g. `kraken2` with variant `dbA` and a
+classifier `kraken2_dbA`). The
 `test_multisample` profile runs an [example](../assets/test_data/samplesheet_multisample.csv) with two samples.
 
 An [example samplesheet](../assets/test_data/samplesheet_test.csv) has been provided with the pipeline.
