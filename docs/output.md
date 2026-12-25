@@ -221,26 +221,39 @@ absent from the results, the lowest available rank is used.
 
 `benchmark_summary.tsv` and the MultiQC table and graphs use all samples, so their means may cover different
 samples for different classifiers. The ranking uses only the shared samples: those in which every classifier has
-results at the ranking rank. A classifier that lacks a value for a metric in a shared sample is ranked after all
-others for that metric and gets no mean, so that the reported means of a metric cover the same samples. The
-columns of `benchmark_ranking.tsv` are:
+results at the ranking rank. For each metric:
 
-| Column             | Content                                                                                      |
-| ------------------ | -------------------------------------------------------------------------------------------- |
-| `classifier`       | Pooled classifier name                                                                       |
-| `metric`           | Metric, or `Overall (mean rank)`                                                             |
-| `rank`             | Taxonomic rank of the ranking                                                                |
-| `mean`             | Mean over the ranked samples (empty if a value is missing); for the overall row, mean rank   |
-| `n_missing`        | Ranked samples without a value (summed over metrics for the overall row)                     |
-| `n_samples_ranked` | Samples behind the row: those the `mean` is taken over (0 if empty), shared samples overall  |
-| `comparable`       | `yes`: ranked on shared samples. `no`: there is none, so all samples are used (with warning) |
-| `rank_position`    | Position of the classifier, 1 = best                                                         |
-| `direction`        | Whether higher or lower values are better                                                    |
+1. Shared samples in which no classifier has a value for the metric are left out, as they say nothing about it.
+2. Classifiers with a value in every remaining sample are ranked first, by their mean over these samples.
+3. The other classifiers follow. Those lacking fewer samples come first; among those lacking the same number, the
+   mean over the samples in which all of these incomplete classifiers have a value decides. They tie if that does
+   not separate them. Their `mean` is empty, as it would not cover the same samples as the others.
+4. If no classifier has a value in any shared sample, the metric is not ranked: `comparable` is `no`,
+   `rank_position` is empty and the metric does not enter the overall rank.
 
-With `comparable` = `no` the order should not be interpreted as a comparison: each classifier's means cover its
-own samples, and `n_samples_ranked` counts those. With one classifier the positions carry no information. Rows
-reported by label because a name is listed twice in a sample are specific to that sample, so a run with several
-samples then has no shared sample.
+The columns of `benchmark_ranking.tsv` are:
+
+| Column             | Content                                                                                    |
+| ------------------ | ------------------------------------------------------------------------------------------ |
+| `classifier`       | Pooled classifier name                                                                     |
+| `metric`           | Metric, or `Overall (mean rank)`                                                           |
+| `rank`             | Taxonomic rank of the ranking                                                              |
+| `mean`             | Mean over the ranked samples (empty if a value is missing); for the overall row, mean rank |
+| `n_missing`        | Ranked samples without a value (summed over metrics for the overall row)                   |
+| `n_samples_ranked` | Shared samples in which the metric is defined; for the overall row, all shared samples     |
+| `comparable`       | `yes`: ranked on shared samples. `no`: there are none, or the metric has no value in them  |
+| `rank_position`    | Position of the classifier, 1 = best                                                       |
+| `direction`        | Whether higher or lower values are better                                                  |
+
+The overall row is the mean of the `rank_position` values in the metric rows. Metrics without a position are not
+counted, and single metrics may rest on fewer samples than the `n_samples_ranked` of the overall row.
+
+If there is no shared sample, a warning is logged and every classifier is ranked on its own samples:
+`mean` is over its own values and `n_samples_ranked` counts them (its own samples in the overall row), and those
+lacking a value come after the others. With `comparable`
+= `no` the order should not be interpreted as a comparison. With one classifier the positions carry no
+information. Rows reported by label because a name is listed twice in a sample are specific to that sample, so a
+run with several samples then has no shared sample.
 
 The ranking uses Completeness, Purity, F1 score, L1 norm error, Bray-Curtis distance, weighted UniFrac
 error and Jaccard index at the species rank by default (`--summary-rank` via the module `ext.args`); lower

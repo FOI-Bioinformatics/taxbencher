@@ -38,8 +38,7 @@ def test_summary_excludes_gold_standard_and_aggregates(summariser, wide_files):
 
 
 def test_ranking_is_direction_aware(summariser, wide_files):
-    summary = summariser.summarise(summariser.load_metrics(wide_files))
-    ranking = summariser.rank_classifiers(summary, "species")
+    ranking = summariser.rank_classifiers(summariser.load_metrics(wide_files), "species")
     f1 = ranking[ranking.metric == "F1 score"].set_index("classifier")["rank_position"]
     l1 = ranking[ranking.metric == "L1 norm error"].set_index("classifier")["rank_position"]
     assert f1["kraken2"] == 1 and f1["metaphlan"] == 2          # higher F1 is better
@@ -135,7 +134,7 @@ def test_missing_opal_values_count_as_zero_f1_and_rank_last(summariser, tmp_path
     assert f1["n_samples"] == 2 and f1["mean"] == pytest.approx(0.45)   # (0 + 0.9) / 2
     l1 = summary[(summary.classifier == "empty") & (summary["rank"] == "species") & (summary.metric == "L1 norm error")].iloc[0]
     assert l1["n_missing"] == 1
-    ranking = summariser.rank_classifiers(summary, "species")
+    ranking = summariser.rank_classifiers(summariser.load_metrics(files), "species")
     l1_rank = ranking[ranking.metric == "L1 norm error"].set_index("classifier")["rank_position"]
     assert l1_rank["good"] == 1 and l1_rank["empty"] == 2    # lower mean, but missing in one sample
 
@@ -145,8 +144,7 @@ def test_ranking_falls_back_to_deepest_available_rank(summariser, tmp_path):
     df = df[df["rank"] == "genus"]
     f = tmp_path / "s1_metrics_wide.tsv"
     df.to_csv(f, sep="\t", index=False)
-    summary = summariser.summarise(summariser.load_metrics([f]))
-    ranking = summariser.rank_classifiers(summary, "species")
+    ranking = summariser.rank_classifiers(summariser.load_metrics([f]), "species")
     assert not ranking.empty and set(ranking["rank"]) == {"genus"}
 
 
@@ -250,7 +248,7 @@ def test_missing_metric_does_not_give_unpaired_means(summariser, tmp_path, monke
     assert rows["rank_position"].to_dict() == {"B": 1, "A": 2, "C": 3}
     assert rows.loc["A", "mean"] == pytest.approx(.5) and rows.loc["B", "mean"] == pytest.approx(.4)
     assert pd.isna(rows.loc["C", "mean"])
-    assert rows["n_samples_ranked"].to_dict() == {"A": 2, "B": 2, "C": 0}
+    assert rows["n_samples_ranked"].to_dict() == {"A": 2, "B": 2, "C": 2}
     assert rows.loc["C", "n_missing"] == 1
     assert set(metric_rows(ranking, "Completeness")["n_samples_ranked"]) == {2}
 
@@ -268,3 +266,99 @@ def test_single_classifier_and_sample(summariser, tmp_path, monkeypatch):
 def test_mqc_description_states_shared_samples(summariser, tmp_path, monkeypatch, samples, text):
     prefix = run_main(summariser, tmp_path, monkeypatch, samples)
     assert text in Path(f"{prefix}_table_mqc.tsv").read_text()
+
+
+NAN = float("nan")
+
+
+def l1_samples(values):
+    """{classifier: [L1 per sample, NaN = no value]} as run_main input; Completeness is always reported."""
+    n = len(next(iter(values.values())))
+    return {f"s{i + 1}": {c: {"Completeness": .5, "L1 norm error": v[i]} for c, v in values.items()}
+            for i in range(n)}
+
+
+def test_sample_without_any_value_is_left_out_of_the_metric(summariser, tmp_path, monkeypatch):
+    ranking = ranking_for(summariser, tmp_path, monkeypatch, l1_samples({"A": [.1, NAN], "B": [.2, NAN]}))
+    rows = metric_rows(ranking, "L1 norm error")
+    assert rows["rank_position"].to_dict() == {"A": 1, "B": 2}
+    assert rows["mean"].to_dict() == pytest.approx({"A": .1, "B": .2})
+    assert set(rows["n_samples_ranked"]) == {1} and set(rows["n_missing"]) == {0}
+    assert set(rows["comparable"]) == {"yes"}
+    assert set(metric_rows(ranking, "Completeness")["n_samples_ranked"]) == {2}
+
+
+def test_fewer_missing_samples_rank_first(summariser, tmp_path, monkeypatch):
+    # B has the lowest errors but lacks two samples, A only one
+    ranking = ranking_for(summariser, tmp_path, monkeypatch, l1_samples(
+        {"A": [NAN, .8, .8], "B": [NAN, NAN, .1], "C": [.9, .9, .9]}))
+    rows = metric_rows(ranking, "L1 norm error")
+    assert rows["rank_position"].to_dict() == {"C": 1, "A": 2, "B": 3}
+    assert rows["n_missing"].to_dict() == {"C": 0, "A": 1, "B": 2}
+    assert set(rows["n_samples_ranked"]) == {3}
+    assert rows.loc[["A", "B"], "mean"].isna().all()
+
+
+@pytest.mark.parametrize("a_s3, b_s3, positions", [
+    (.6, .2, {"C": 1, "B": 2, "A": 3}),
+    (.2, .2, {"C": 1, "A": 2, "B": 2}),
+    (NAN, .2, {"C": 1, "B": 2, "A": 3}),
+])
+def test_incomplete_classifiers_are_compared_on_their_common_samples(summariser, tmp_path, monkeypatch,
+                                                                     a_s3, b_s3, positions):
+    # A lacks s1 and B lacks s2; only s3 can order them. The values outside s3 favour A.
+    ranking = ranking_for(summariser, tmp_path, monkeypatch, l1_samples(
+        {"A": [NAN, .01, a_s3], "B": [.9, NAN, b_s3], "C": [.5, .5, .5]}))
+    rows = metric_rows(ranking, "L1 norm error")
+    assert rows["rank_position"].to_dict() == positions
+    assert rows.loc[["A", "B"], "mean"].isna().all() and rows.loc["C", "mean"] == pytest.approx(.5)
+
+
+def test_incomplete_classifiers_without_common_sample_tie(summariser, tmp_path, monkeypatch):
+    ranking = ranking_for(summariser, tmp_path, monkeypatch, l1_samples(
+        {"A": [NAN, .1], "B": [.9, NAN], "C": [.5, .5]}))
+    assert metric_rows(ranking, "L1 norm error")["rank_position"].to_dict() == {"C": 1, "A": 2, "B": 2}
+
+
+def test_metric_without_any_value_is_not_ranked(summariser, tmp_path, monkeypatch):
+    def row(f1):
+        return {"Completeness": f1, "F1 score": f1, "Purity": NAN}
+
+    ranking = ranking_for(summariser, tmp_path, monkeypatch, {"s1": {"A": row(.9), "B": row(.5)}})
+    purity = metric_rows(ranking, "Purity")
+    assert purity["rank_position"].isna().all() and purity["mean"].isna().all()
+    assert set(purity["comparable"]) == {"no"}
+    assert set(purity["n_samples_ranked"]) == {0} and set(purity["n_missing"]) == {0}
+    overall = metric_rows(ranking, "Overall (mean rank)")
+    assert overall["mean"].to_dict() == {"A": 1, "B": 2}     # Purity does not enter
+    assert set(overall["comparable"]) == {"yes"}
+
+
+def test_one_sample_with_a_missing_value(summariser, tmp_path, monkeypatch):
+    ranking = ranking_for(summariser, tmp_path, monkeypatch, l1_samples({"A": [.4], "B": [.2], "C": [NAN]}))
+    rows = metric_rows(ranking, "L1 norm error")
+    assert rows["rank_position"].to_dict() == {"B": 1, "A": 2, "C": 3}
+    assert rows["n_missing"].to_dict() == {"B": 0, "A": 0, "C": 1}
+
+
+def test_classifier_without_any_metric_value_is_kept(summariser, tmp_path, monkeypatch):
+    # D has rows but no value at all; A lacks one sample, so that the others are not all complete
+    values = {"A": [NAN, .2], "B": [.3, .3], "D": [NAN, NAN]}
+    samples = l1_samples(values)
+    for classifiers in samples.values():
+        classifiers["D"] = {"Completeness": NAN, "L1 norm error": NAN}
+    ranking = ranking_for(summariser, tmp_path, monkeypatch, samples)
+    rows = metric_rows(ranking, "L1 norm error")
+    assert rows["rank_position"].to_dict() == {"B": 1, "A": 2, "D": 3}
+    assert rows.loc["D", "n_missing"] == 2
+    assert metric_rows(ranking, "Completeness").loc["D", "n_missing"] == 2
+
+
+@pytest.mark.parametrize("samples, expected", [
+    ({"s1": {"A": .9, "B": .8}}, True),
+    ({"s1": {"A": .9}, "s2": {"B": .8}}, False),
+])
+def test_best_classifier_is_only_logged_when_comparable(summariser, tmp_path, monkeypatch, capsys,
+                                                        samples, expected):
+    run_main(summariser, tmp_path, monkeypatch, samples)
+    assert ("Best overall classifier" in capsys.readouterr().err) is expected

@@ -25,11 +25,14 @@ F1 is then counted as 0. Other metrics that are missing for an evaluated classif
 L1 norm error, Bray-Curtis, ...) are counted in ``n_missing`` and rank the classifier last for
 that metric, so that predicting nothing never looks better than predicting something.
 
-Means over different sets of samples are not comparable, so the ranking uses only the samples in which
-every classifier has results at the summary rank (``n_samples_ranked``, ``comparable`` = yes). A classifier
-that lacks a value for a metric in one of these samples is ranked last for it and gets no mean, so that all
-reported means of a metric cover the same samples. If there is no such sample, all samples are used,
-``comparable`` is set to no and a warning is logged. ``_summary.tsv`` and the MultiQC files use all samples.
+Means over different sets of samples are not comparable, so the ranking uses only the shared samples,
+those in which every classifier has results at the summary rank. Per metric, shared samples in which no
+classifier has a value are left out. Classifiers with a value in every remaining sample are ranked first, by
+their mean. The others follow, ordered by the number of samples they lack and then by their mean over the
+samples in which all of them have a value; they get no mean. A metric without any value is not ranked
+(``comparable`` = no) and does not enter the overall rank. If there is no shared sample, every classifier is
+ranked on its own samples, ``comparable`` is set to no and a warning is logged. ``_summary.tsv`` and the
+MultiQC files use all samples.
 
 The gold standard pseudo-tool is excluded. With a single sample the summary equals that
 sample's values (sd is empty).
@@ -155,53 +158,92 @@ RANKING_COLUMNS = ["classifier", "metric", "rank", "mean", "n_missing", "n_sampl
                    "rank_position", "direction"]
 
 
-def rank_classifiers(summary: pd.DataFrame, summary_rank: str, n_ranked: int = 0,
-                     comparable: bool = True) -> pd.DataFrame:
-    """Rank the classifiers of ``summary`` per metric.
+def positions(tier: pd.Series, score: pd.Series) -> pd.Series:
+    """Competition ranking (1 = best) by tier, then score; a missing score sorts last within its tier."""
+    keys = list(zip(tier, score.fillna(float("inf"))))
+    return pd.Series([1 + sum(other < key for other in keys) for key in keys], index=tier.index, dtype="Int64")
 
-    With ``comparable``, ``summary`` is expected to cover the ``n_ranked`` shared samples only; a classifier
-    with missing values then gets no mean, as it would be taken over fewer samples than the others.
-    ``n_samples_ranked`` is the number of samples behind the mean of a row (0 without a mean).
+
+def shared_metric_stats(values: pd.DataFrame, ascending: bool) -> pd.DataFrame:
+    """Statistics of one metric over shared samples (``values``: samples x classifiers).
+
+    Samples without any value are left out. Complete classifiers form tier 0 and are ordered by mean.
+    The others are ordered by the number of samples they lack, then by the mean over the samples in
+    which all of them have a value, and get no mean.
     """
-    summary_rank = effective_rank(summary, summary_rank)
-    at_rank = summary[summary["rank"] == summary_rank]
-    subset = at_rank[at_rank["metric"].isin(RANKED_METRICS)]
-    if subset.empty:
-        return pd.DataFrame(columns=RANKING_COLUMNS)
-    classifiers = sorted(set(at_rank["classifier"]))
-    rows = []
-    for metric, grp in subset.groupby("metric"):
-        ascending = metric in LOWER_IS_BETTER
-        grp = grp.set_index("classifier").reindex(classifiers)
-        grp["n_missing"] = grp["n_missing"].fillna(grp["n_samples"].max() if grp["n_samples"].notna().any() else 1)
-        # classifiers with missing values (nothing predicted in some sample) rank after complete ones
-        grp["incomplete"] = (grp["n_missing"] > 0) | grp["mean"].isna()
-        if comparable:
-            grp.loc[grp["incomplete"], "mean"] = float("nan")
-        grp["n_samples_ranked"] = grp["n_samples"].where(grp["mean"].notna(), 0).fillna(0)
-        score = grp["mean"] if ascending else -grp["mean"]
-        order = pd.DataFrame({"incomplete": grp["incomplete"].astype(int), "score": score})
-        keys = list(zip(order["incomplete"], order["score"].fillna(float("inf"))))
-        positions = {key: 1 + sum(1 for other in keys if other < key) for key in keys}
-        for classifier, key in zip(grp.index, keys):
-            rows.append({"classifier": classifier, "metric": metric, "rank": summary_rank,
-                         "mean": grp.loc[classifier, "mean"], "n_missing": int(grp.loc[classifier, "n_missing"]),
-                         "n_samples_ranked": int(grp.loc[classifier, "n_samples_ranked"]),
-                         "comparable": "yes" if comparable else "no",
-                         "rank_position": positions[key],
-                         "direction": "lower is better" if ascending else "higher is better"})
-    ranking = pd.DataFrame(rows)
-    overall = ranking.groupby("classifier")["rank_position"].mean().rename("mean").reset_index()
+    support = values[values.notna().any(axis=1)]
+    n_missing = support.isna().sum()
+    incomplete = n_missing[n_missing > 0].index
+    mean = support.mean()
+    mean[incomplete] = float("nan")
+    order = mean.copy()
+    order[incomplete] = support.loc[support[incomplete].notna().all(axis=1), incomplete].mean()
+    stats = pd.DataFrame({"mean": mean, "n_missing": n_missing, "n_samples_ranked": len(support)})
+    stats["rank_position"] = positions(n_missing, order if ascending else -order) if len(support) else pd.NA
+    return stats
+
+
+def unpaired_metric_stats(values: pd.DataFrame, present: pd.DataFrame, ascending: bool) -> pd.DataFrame:
+    """Statistics of one metric when there is no shared sample: each classifier over its own samples.
+
+    ``present`` (samples x classifiers) marks the samples in which a classifier has results.
+    Classifiers lacking a value in one of them are ranked after the others.
+    """
+    n_values = values.notna().sum()
+    n_missing = present.sum() - n_values
+    mean = values.mean()
+    stats = pd.DataFrame({"mean": mean, "n_missing": n_missing, "n_samples_ranked": n_values})
+    incomplete = ((n_missing > 0) | mean.isna()).astype(int)
+    stats["rank_position"] = positions(incomplete, mean if ascending else -mean) if n_values.any() else pd.NA
+    return stats
+
+
+def overall_rows(ranking: pd.DataFrame, n_samples: pd.Series, comparable: bool) -> pd.DataFrame:
+    """Mean rank of each classifier over the ranked metrics, on ``n_samples`` samples per classifier."""
+    grouped = ranking.groupby("classifier")
+    overall = grouped["rank_position"].mean().astype(float).rename("mean").reset_index()
+    ranked = overall["mean"].notna().any()
     overall["metric"] = "Overall (mean rank)"
-    overall["rank"] = summary_rank
-    overall["n_missing"] = ranking.groupby("classifier")["n_missing"].sum().values
-    # without shared samples each classifier is ranked on its own samples
-    own = at_rank.groupby("classifier")["n_samples"].max()
-    overall["n_samples_ranked"] = n_ranked if comparable and n_ranked else own.reindex(overall["classifier"]).values
-    overall["comparable"] = "yes" if comparable else "no"
-    overall["rank_position"] = overall["mean"].rank(method="min").astype(int)
+    overall["rank"] = ranking["rank"].iloc[0]
+    overall["n_missing"] = grouped["n_missing"].sum().values
+    overall["n_samples_ranked"] = n_samples.reindex(overall["classifier"]).values
+    overall["comparable"] = "yes" if comparable and ranked else "no"
+    overall["rank_position"] = overall["mean"].rank(method="min").astype("Int64")
     overall["direction"] = "lower is better"
-    ranking = pd.concat([ranking, overall[ranking.columns]], ignore_index=True)
+    return overall[ranking.columns]
+
+
+def rank_classifiers(data: pd.DataFrame, summary_rank: str, shared: Optional[List[str]] = None) -> pd.DataFrame:
+    """Rank the classifiers of the per-sample table ``data`` per metric, on the shared samples.
+
+    ``shared`` defaults to ``shared_samples(data, rank)``. A metric is computed from the per-sample values,
+    because the samples behind it depend on which classifiers have a value in each of them.
+    """
+    summary_rank = effective_rank(data, summary_rank)
+    at_rank = data[data["rank"] == summary_rank]
+    metrics = sorted(m for m in RANKED_METRICS if m in at_rank.columns)
+    if at_rank.empty or not metrics:
+        return pd.DataFrame(columns=RANKING_COLUMNS)
+    if shared is None:
+        shared = shared_samples(data, summary_rank)
+    present = at_rank.groupby(["sample", "classifier"]).size().unstack(fill_value=0) > 0
+    tables = []
+    for metric in metrics:
+        ascending = metric in LOWER_IS_BETTER
+        values = at_rank.groupby(["sample", "classifier"])[metric].mean().unstack().reindex(columns=present.columns)
+        if shared:
+            stats = shared_metric_stats(values.loc[shared], ascending)
+        else:
+            stats = unpaired_metric_stats(values, present, ascending)
+        stats = stats.rename_axis("classifier").reset_index()
+        stats["metric"] = metric
+        stats["rank"] = summary_rank
+        stats["comparable"] = "yes" if shared and stats["rank_position"].notna().any() else "no"
+        stats["direction"] = "lower is better" if ascending else "higher is better"
+        tables.append(stats[RANKING_COLUMNS])
+    ranking = pd.concat(tables, ignore_index=True)
+    n_samples = pd.Series(len(shared), index=present.columns) if shared else present.sum()
+    ranking = pd.concat([ranking, overall_rows(ranking, n_samples, bool(shared))], ignore_index=True)
     return ranking.sort_values(["metric", "rank_position", "classifier"])
 
 
@@ -287,21 +329,20 @@ def main() -> None:
     shared = shared_samples(data, rank)
     if shared:
         log(f"Ranking on {len(shared)} of {data['sample'].nunique()} sample(s) with results from every classifier")
-        ranked_summary = summarise(data[data["sample"].isin(shared)])
     else:
         if not data.empty:
             log(f"WARNING: no sample has results from every classifier at rank '{rank}'; "
                 "the ranking uses all samples and is not comparable between classifiers")
-        ranked_summary = summary
-    ranking = rank_classifiers(ranked_summary, rank, n_ranked=len(shared), comparable=bool(shared))
+    ranking = rank_classifiers(data, rank, shared)
     ranking.to_csv(ranking_tsv, sep="\t", index=False, float_format="%.6g")
     write_mqc_table(summary, args.summary_rank, table_mqc, n_shared=len(shared))
     write_mqc_linegraph(summary, "F1 score", "taxbencher_f1_by_rank", "F1 score by rank", "F1 score", f1_mqc)
     write_mqc_linegraph(summary, "L1 norm error", "taxbencher_l1_by_rank", "L1 norm error by rank", "L1 norm error", l1_mqc)
     for f in (summary_tsv, ranking_tsv, table_mqc, f1_mqc, l1_mqc):
         log(f"Created: {f}")
-    if not ranking.empty:
-        best = ranking[ranking["metric"] == "Overall (mean rank)"].iloc[0]
+    comparable = ranking[(ranking["metric"] == "Overall (mean rank)") & (ranking["comparable"] == "yes")]
+    if not comparable.empty:
+        best = comparable.iloc[0]
         log(f"Best overall classifier at {best['rank']}: {best['classifier']} (mean rank {best['mean']:.2f})")
     log("SUCCESS")
 
