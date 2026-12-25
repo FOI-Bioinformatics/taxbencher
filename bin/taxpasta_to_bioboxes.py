@@ -87,7 +87,7 @@ from taxbencher_taxonomy import (  # noqa: E402
     select_rank_nodes,
 )
 
-__version__ = "2.1.0"
+__version__ = "2.2.0"
 
 DEFAULT_RANKS = "superkingdom|phylum|class|order|family|genus|species|strain"
 

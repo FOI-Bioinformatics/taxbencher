@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """
-Validate profiler output file format before running taxbencher pipeline.
+Check the layout of raw profiler output before running the pipeline.
 
-This script checks if a profiler output file is likely to be compatible with
-taxpasta standardisation based on basic format checks.
+The checks follow the readers of taxpasta 0.7.0 (number of columns, column names, taxonomy IDs and
+counts), without running taxpasta. A file that passes can still be rejected by taxpasta, e.g. for
+values out of range. The file extension is not checked, because taxpasta does not use it.
 
 Usage:
     python3 validate_profiler_format.py <profiler> <file>
@@ -11,113 +12,135 @@ Usage:
 Examples:
     python3 validate_profiler_format.py kraken2 sample1.kreport
     python3 validate_profiler_format.py metaphlan sample1.profile
-    python3 validate_profiler_format.py centrifuge sample1.report
+    python3 validate_profiler_format.py kaiju --show-spec
 """
 
-import sys
+from __future__ import annotations
+
 import argparse
+import gzip
+import re
+import sys
+from itertools import islice
 from pathlib import Path
 
+MAX_ROWS = 10_000  # rows read; DIAMOND output has one row per read
+MAX_ISSUES = 5     # rows reported
 
-# Format specifications for each profiler
+INTEGER = r"\d+"
+INTEGER_OR_NA = r"\d+|NA|"
+NUMBER = r"\d+(\.\d*)?([eE][+-]?\d+)?"
+
+KREPORT = ["percent", "clade reads", "direct reads", "rank", "taxonomy ID", "name"]
+
+# columns:  layouts accepted, one list of column names per layout
+# header:   the first row holds these column names
+# comments: lines at the start that taxpasta skips: "#" any number up to 10, or a fixed number of lines
+# optional: number of columns at the end that a row may lack
+# taxid, count: position of the column in every layout, and the pattern of its values
 PROFILER_SPECS = {
-    "kraken2": {
-        # nf-core/taxprofiler writes *.kraken2.report.txt; --report-minimizer-data adds two columns
-        "extensions": [".kreport", ".kreport2", ".report", ".txt"],
-        "delimiter": "\t",
-        "min_columns": 6,
-        "max_columns": 8,
-        "description": "Kraken2 report format (6 tab-separated columns, 8 with --report-minimizer-data)",
-        "example_columns": ["percentage", "clade_reads", "taxon_reads", "rank", "taxID", "name"],
-    },
     "bracken": {
-        "extensions": [".kreport", ".bracken"],
-        "delimiter": "\t",
-        "min_columns": 6,
-        "max_columns": 7,
-        "description": "Bracken report format (6-7 tab-separated columns)",
-        "example_columns": ["percentage", "clade_reads", "taxon_reads", "rank", "taxID", "name"],
+        "source": "bracken -o (not the Kraken-style report of -w)",
+        "columns": [["name", "taxonomy_id", "taxonomy_lvl", "kraken_assigned_reads", "added_reads", "new_est_reads",
+                     "fraction_total_reads"]],
+        "header": True,
+        "taxid": (1, INTEGER),
+        "count": (5, INTEGER),
     },
     "centrifuge": {
-        "extensions": [".report"],
-        "delimiter": "\t",
-        "min_columns": 6,
-        "max_columns": 6,
-        "description": "Centrifuge report format (6 tab-separated columns)",
-        "example_columns": ["percentage", "numReads", "numUniqueReads", "rank", "taxID", "name"],
-    },
-    "metaphlan": {
-        "extensions": [".profile", ".mpa", ".mpa3"],
-        "delimiter": "\t",
-        "min_columns": 3,
-        "max_columns": 4,
-        "description": "MetaPhlAn profile format (3-4 tab-separated columns)",
-        "example_columns": ["clade_name", "NCBI_tax_id", "relative_abundance", "additional_species"],
-        "header_marker": "#",
-    },
-    "kaiju": {
-        "extensions": [".kaiju", ".out"],
-        "delimiter": "\t",
-        "min_columns": 3,
-        "max_columns": None,
-        "description": "Kaiju summary table format (tab-separated)",
-        "example_columns": ["taxon_id", "taxon_name", "count"],
+        "source": "centrifuge-kreport (not the output or the --report-file of centrifuge itself)",
+        "columns": [KREPORT],
+        "taxid": (-2, INTEGER),
+        "count": (2, INTEGER),
     },
     "diamond": {
-        "extensions": [".diamond", ".tsv"],
-        "delimiter": "\t",
-        "min_columns": 2,
-        "max_columns": None,
-        "description": "DIAMOND taxonomic assignment format",
-        "example_columns": ["taxon_id", "count"],
+        "source": "diamond blastx --outfmt 102",
+        "columns": [["query", "taxonomy ID", "e-value"]],
+        "taxid": (1, INTEGER),
+        "count": (2, NUMBER),
     },
     "ganon": {
-        "extensions": [".ganon", ".out"],
-        "delimiter": "\t",
-        "min_columns": 3,
-        "max_columns": None,
-        "description": "ganon profiling output (tab-separated)",
-        "example_columns": ["taxonomy_id", "lineage", "count"],
+        "source": "ganon report (.tre)",
+        "columns": [["rank", "target", "lineage", "name", "unique", "shared", "children", "cumulative",
+                     "cumulative percent"]],
+        "taxid": (1, r"\d+(\.\d+)?|-"),
+        "count": (4, INTEGER),
+    },
+    "kaiju": {
+        "source": "kaiju2table (not the output per read of kaiju itself)",
+        "columns": [["file", "percent", "reads", "taxon_id", "taxon_name"]],
+        "header": True,
+        "taxid": (3, INTEGER_OR_NA),
+        "count": (2, INTEGER),
     },
     "kmcp": {
-        "extensions": [".kmcp", ".out"],
-        "delimiter": "\t",
-        "min_columns": 2,
-        "max_columns": None,
-        "description": "KMCP profiling results (tab-separated)",
-        "example_columns": ["taxid", "percentage"],
+        "source": "kmcp profile",
+        "columns": [["ref", "percentage", "coverage", "score", "chunksFrac", "chunksRelDepth", "chunksRelDepthStd",
+                     "reads", "ureads", "hicureads", "refsize", "refname", "taxid", "rank", "taxname", "taxpath",
+                     "taxpathsn"]],
+        "header": True,
+        "optional": 4,
+        "taxid": (12, INTEGER),
+        "count": (7, INTEGER),
     },
-    "motus": {
-        "extensions": [".motus", ".out"],
-        "delimiter": "\t",
-        "min_columns": 2,
-        "max_columns": None,
-        "description": "mOTUs profiling output (tab-separated)",
-        "header_marker": "#",
-        "example_columns": ["taxonomy", "count"],
+    "kraken2": {
+        "source": "kraken2 --report",
+        "columns": [KREPORT, KREPORT[:3] + ["minimizers", "distinct minimizers"] + KREPORT[3:]],
+        "taxid": (-2, INTEGER),
+        "count": (2, INTEGER),
     },
     "krakenuniq": {
-        "extensions": [".krakenuniq", ".kreport"],
-        "delimiter": "\t",
-        "min_columns": 6,
-        "max_columns": 8,
-        "description": "KrakenUniq report format (6-8 tab-separated columns)",
-        "example_columns": ["percentage", "reads", "taxReads", "kmers", "rank", "taxID", "name"],
+        "source": "krakenuniq --report-file",
+        "columns": [["%", "reads", "taxReads", "kmers", "dup", "cov", "taxID", "rank", "taxName"]],
+        "header": True,
+        "comments": 2,
+        "taxid": (6, INTEGER),
+        "count": (2, INTEGER),
     },
     "megan6": {
-        "extensions": [".megan", ".rma6"],
-        "delimiter": "\t",
-        "min_columns": 2,
-        "max_columns": None,
-        "description": "MEGAN6 taxonomic summary format",
-        "example_columns": ["taxon_id", "count"],
+        "source": "MEGAN rma2info with taxonomic counts (-c2c Taxonomy)",
+        "columns": [["taxonomy ID", "count"]],
+        "taxid": (0, INTEGER),
+        "count": (1, NUMBER),
+    },
+    "metaphlan": {
+        "source": "metaphlan -o",
+        "columns": [["clade_name", "NCBI_tax_id", "relative_abundance", "additional_species"]],
+        "comments": "#",
+        "taxid": (1, r"-?\d*(\|\d*)*"),
+        "count": (2, NUMBER),
+    },
+    "motus": {
+        "source": "motus profile -p -c -o",
+        "columns": [["consensus_taxonomy", "NCBI_tax_id", "read count"]],
+        "comments": 3,
+        "taxid": (1, INTEGER_OR_NA),
+        "count": (2, INTEGER),
     },
 }
 
 
+def profiler_name(name: str) -> str:
+    """Name used by taxpasta, as taxpastaProfiler() in the pipeline."""
+    name = name.lower()
+    return "metaphlan" if name.startswith("metaphlan") else name
+
+
+def check_comments(lines: list[tuple[int, str]], comments: str | int) -> tuple[list[tuple[int, str]], list[str]]:
+    """Remove the lines at the start that taxpasta skips, or say why it would skip the wrong ones."""
+    count = next((i for i, (_, line) in enumerate(lines) if not line.startswith("#")), len(lines))
+    if comments == "#":
+        issues = ["More than 10 comment lines at the start"] if count > 10 else []
+    else:
+        number = {2: "two", 3: "three"}[comments]
+        issues = [] if count == comments else [
+            f"Expected {number} lines starting with '#' at the start, found {count}; taxpasta skips the first {number} lines"]
+    return lines[count:], issues
+
+
 def validate_file_format(profiler: str, file_path: Path) -> tuple[bool, list[str]]:
     """
-    Validate if a file matches the expected format for a profiler.
+    Check whether a file has the layout that taxpasta expects for a profiler.
 
     Args:
         profiler: Profiler name (e.g., 'kraken2', 'metaphlan')
@@ -126,172 +149,94 @@ def validate_file_format(profiler: str, file_path: Path) -> tuple[bool, list[str
     Returns:
         Tuple of (is_valid, list_of_issues)
     """
-    issues = []
-
     if profiler not in PROFILER_SPECS:
-        issues.append(f"Unknown profiler '{profiler}'")
-        issues.append(f"Supported profilers: {', '.join(sorted(PROFILER_SPECS.keys()))}")
-        return False, issues
+        return False, [f"Unknown profiler '{profiler}'", f"Supported profilers: {', '.join(sorted(PROFILER_SPECS))}"]
+    if not file_path.exists():
+        return False, [f"File does not exist: {file_path}"]
 
     spec = PROFILER_SPECS[profiler]
-
-    # Check file exists
-    if not file_path.exists():
-        issues.append(f"File does not exist: {file_path}")
-        return False, issues
-
-    # Check file extension
-    file_ext = file_path.suffix
-    if file_ext not in spec["extensions"]:
-        issues.append(
-            f"File extension '{file_ext}' does not match expected extensions for {profiler}"
-        )
-        issues.append(f"Expected extensions: {', '.join(spec['extensions'])}")
-
-    # Read and validate file content
     try:
-        with open(file_path, "r") as f:
-            lines = [line.rstrip("\n") for line in f if line.strip()]
+        with (gzip.open if file_path.suffix == ".gz" else open)(file_path, "rt") as handle:
+            numbered = ((number, line.rstrip("\r\n")) for number, line in enumerate(handle, 1))
+            lines = list(islice((entry for entry in numbered if entry[1].strip()), MAX_ROWS))
+    except (OSError, EOFError, UnicodeDecodeError) as exc:
+        return False, [f"Error reading file: {exc}"]
+    if not lines:
+        return False, ["File is empty"]
 
-        if not lines:
-            issues.append("File is empty")
+    issues = []
+    if "comments" in spec:
+        lines, issues = check_comments(lines, spec["comments"])
+    if spec.get("header") and lines:
+        names = lines.pop(0)[1].split("\t")
+        if names != spec["columns"][0]:
+            issues.append(f"Unexpected header with {len(names)} columns: {', '.join(names)}")
+            issues.append(f"Expected columns: {', '.join(spec['columns'][0])}")
             return False, issues
+    if not lines:
+        return False, issues + ["File contains no data rows"]
 
-        # Check for header marker (e.g., MetaPhlAn uses #)
-        header_marker = spec.get("header_marker")
-        data_lines = []
-        header_lines = []
-
-        for line in lines:
-            if header_marker and line.startswith(header_marker):
-                header_lines.append(line)
-            else:
-                data_lines.append(line)
-
-        if not data_lines:
-            issues.append("File contains no data lines (only headers or empty)")
-            return False, issues
-
-        # Validate column counts in data lines
-        delimiter = spec["delimiter"]
-        min_cols = spec["min_columns"]
-        max_cols = spec["max_columns"]
-
-        column_counts = {}
-        for i, line in enumerate(data_lines[:10], 1):  # Check first 10 data lines
-            cols = line.split(delimiter)
-            col_count = len(cols)
-            column_counts[col_count] = column_counts.get(col_count, 0) + 1
-
-            if min_cols is not None and col_count < min_cols:
-                issues.append(
-                    f"Line {i}: Has {col_count} columns but {profiler} expects at least {min_cols}"
-                )
-                issues.append(f"  Expected columns: {', '.join(spec['example_columns'])}")
-
-            if max_cols is not None and col_count > max_cols:
-                issues.append(
-                    f"Line {i}: Has {col_count} columns but {profiler} expects at most {max_cols}"
-                )
-                issues.append(f"  Expected columns: {', '.join(spec['example_columns'])}")
-
-        # Report column count summary
-        if len(column_counts) > 1:
-            issues.append(
-                f"WARNING: Inconsistent column counts in file: {dict(column_counts)}"
-            )
-
-    except Exception as e:
-        issues.append(f"Error reading file: {e}")
-        return False, issues
-
-    # Determine if validation passed
-    is_valid = len(issues) == 0 or all("WARNING" in issue for issue in issues)
-
-    return is_valid, issues
+    expected = " or ".join(str(len(columns)) for columns in spec["columns"])
+    widths = {len(columns) - missing for columns in spec["columns"] for missing in range(spec.get("optional", 0) + 1)}
+    problems = []
+    for number, line in lines:
+        # the percentages of Kraken-style reports are padded with blanks
+        cells = [cell.strip() for cell in line.split("\t")]
+        if len(cells) not in widths:
+            problems.append(f"Line {number}: {len(cells)} column{'s' if len(cells) != 1 else ''}, expected {expected}")
+            continue
+        for name, key in (("taxonomy ID", "taxid"), ("e-value" if profiler == "diamond" else "count", "count")):
+            position, pattern = spec[key]
+            if not re.fullmatch(pattern, cells[position]):
+                problems.append(f"Line {number}: '{cells[position]}' is not a valid {name}")
+    if problems:
+        issues += problems[:MAX_ISSUES]
+        if len(problems) > MAX_ISSUES:
+            issues.append(f"... and {len(problems) - MAX_ISSUES} more")
+        issues.append(f"Expected output of: {spec['source']}")
+    return not issues, issues
 
 
 def main():
     parser = argparse.ArgumentParser(
-        description="Validate profiler output file format for taxbencher pipeline",
-        formatter_class=argparse.RawDescriptionHelpFormatter,
-        epilog="""
-Examples:
-    %(prog)s kraken2 sample1.kreport
-    %(prog)s metaphlan sample1.profile
-    %(prog)s centrifuge sample1.report
-
-Supported profilers:
-    """ + ", ".join(sorted(PROFILER_SPECS.keys())),
+        description="Check the layout of raw profiler output for the taxbencher pipeline",
+        epilog=f"Supported profilers: {', '.join(sorted(PROFILER_SPECS))}",
     )
-
-    parser.add_argument(
-        "profiler",
-        help="Profiler name (e.g., kraken2, metaphlan, centrifuge)",
-    )
-
-    parser.add_argument(
-        "file",
-        type=Path,
-        nargs="?",
-        help="Path to profiler output file (not needed with --show-spec)",
-    )
-
-    parser.add_argument(
-        "--show-spec",
-        action="store_true",
-        help="Show format specification for the profiler",
-    )
-
+    parser.add_argument("profiler", help="Profiler name (e.g., kraken2, metaphlan, centrifuge)")
+    parser.add_argument("file", type=Path, nargs="?", help="Profiler output file (not needed with --show-spec)")
+    parser.add_argument("--show-spec", action="store_true", help="Show the expected layout for the profiler")
     args = parser.parse_args()
     if not args.show_spec and args.file is None:
         parser.error("the following arguments are required: file")
 
-    profiler = args.profiler.lower()
+    profiler = profiler_name(args.profiler)
 
-    # Show spec if requested
     if args.show_spec:
         if profiler not in PROFILER_SPECS:
             print(f"ERROR: Unknown profiler '{profiler}'", file=sys.stderr)
-            print(f"Supported profilers: {', '.join(sorted(PROFILER_SPECS.keys()))}", file=sys.stderr)
+            print(f"Supported profilers: {', '.join(sorted(PROFILER_SPECS))}", file=sys.stderr)
             sys.exit(1)
-
         spec = PROFILER_SPECS[profiler]
-        print(f"\nFormat specification for {profiler}:")
-        print(f"  Description: {spec['description']}")
-        print(f"  Extensions: {', '.join(spec['extensions'])}")
-        print(f"  Delimiter: {repr(spec['delimiter'])}")
-        print(f"  Min columns: {spec['min_columns']}")
-        print(f"  Max columns: {spec['max_columns']}")
-        print(f"  Example columns: {', '.join(spec['example_columns'])}")
-        if "header_marker" in spec:
-            print(f"  Header marker: {spec['header_marker']}")
-        print()
+        print(f"Format specification for {profiler} (tab-separated):")
+        print(f"  Written by: {spec['source']}")
+        print(f"  Comment lines at the start: {spec.get('comments', 'none')}")
+        print(f"  Header row: {'yes' if spec.get('header') else 'no'}")
+        for columns in spec["columns"]:
+            print(f"  Columns ({len(columns)}): {', '.join(columns)}")
         sys.exit(0)
 
-    # Validate file
     print(f"Validating {args.file} as {profiler} format...")
-
     is_valid, issues = validate_file_format(profiler, args.file)
-
     if is_valid:
-        print(f"✓ File appears to be valid {profiler} format")
-        if issues:
-            print("\nWarnings:")
-            for issue in issues:
-                print(f"  {issue}")
+        print(f"✓ File has the layout expected for {profiler}")
         sys.exit(0)
-    else:
-        print(f"\n✗ File does not appear to be valid {profiler} format\n", file=sys.stderr)
-        print("Issues found:", file=sys.stderr)
-        for issue in issues:
-            print(f"  • {issue}", file=sys.stderr)
 
-        print("\nFor format details, run:", file=sys.stderr)
-        print(f"  {sys.argv[0]} {profiler} --show-spec", file=sys.stderr)
-        print("\nSee docs/raw-inputs.md for comprehensive format documentation", file=sys.stderr)
-
-        sys.exit(1)
+    print(f"\n✗ File does not have the layout expected for {profiler}\n", file=sys.stderr)
+    for issue in issues:
+        print(f"  • {issue}", file=sys.stderr)
+    print(f"\nFor the expected layout, run: {sys.argv[0]} {profiler} --show-spec", file=sys.stderr)
+    print("See docs/raw-inputs.md for the commands that write the accepted files", file=sys.stderr)
+    sys.exit(1)
 
 
 if __name__ == "__main__":

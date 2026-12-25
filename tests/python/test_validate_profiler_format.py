@@ -1,5 +1,6 @@
 """Unit tests for bin/validate_profiler_format.py (raw profiler output checks)."""
 
+import gzip
 import subprocess
 import sys
 
@@ -15,14 +16,74 @@ def checker():
     return load_script("validate_profiler_format")
 
 
-@pytest.mark.parametrize("profiler, name", [
-    ("kraken2", "sample1_kraken2.kreport"),
-    ("centrifuge", "sample1_centrifuge.report"),
-    ("metaphlan", "sample1_metaphlan.profile"),
-])
-def test_repository_raw_outputs_are_valid(checker, test_data, profiler, name):
-    ok, issues = checker.validate_file_format(profiler, test_data / "profiler_outputs" / name)
+MODULE_FIXTURES = BIN.parent / "modules" / "local" / "taxpasta_standardise" / "testdata"
+RAW_OUTPUTS = BIN.parent / "assets" / "test_data" / "profiler_outputs"
+ACCEPTED = [
+    *((path.stem.split("_")[1], path) for path in sorted(RAW_OUTPUTS.iterdir()) if path.name != "sample1_centrifuge.out"),
+    *((name.split(".")[0].split("_")[1], MODULE_FIXTURES / name) for name in (
+        "test_bracken.bracken", "test_centrifuge.report", "test_diamond.txt", "test_ganon.tre", "test_kaiju.out",
+        "test_kmcp.profile", "test_kraken2.kreport", "test_krakenuniq.report", "test_megan6.txt",
+        "test_metaphlan_fixed.profile", "test_motus.out")),
+]
+
+
+@pytest.mark.parametrize("profiler, path", ACCEPTED, ids=lambda value: getattr(value, "name", value))
+def test_repository_raw_outputs_are_valid(checker, profiler, path):
+    ok, issues = checker.validate_file_format(profiler, path)
     assert ok, issues
+
+
+@pytest.mark.parametrize("profiler, path", ACCEPTED, ids=lambda value: getattr(value, "name", value))
+def test_outputs_of_other_profilers_are_rejected(checker, profiler, path):
+    accepting = {other for other in checker.PROFILER_SPECS if checker.validate_file_format(other, path)[0]}
+    # kraken2 and centrifuge-kreport reports have the same layout
+    kraken_style = {"kraken2", "centrifuge"}
+    assert accepting == (kraken_style if profiler in kraken_style else {profiler})
+
+
+@pytest.mark.parametrize("profiler, path, reason", [
+    # output per read instead of the report of centrifuge-kreport
+    ("centrifuge", RAW_OUTPUTS / "sample1_centrifuge.out", "8 columns"),
+    ("centrifuge", MODULE_FIXTURES / "test_centrifuge.out", "8 columns"),
+    ("metaphlan", MODULE_FIXTURES / "test_metaphlan.profile", "3 columns"),
+    ("kraken2", MODULE_FIXTURES / "test_malformed.kreport", "1 column"),
+    ("kraken2", MODULE_FIXTURES / "test_empty.kreport", "File is empty"),
+], ids=lambda value: getattr(value, "name", value))
+def test_outputs_that_taxpasta_rejects_are_invalid(checker, profiler, path, reason):
+    ok, issues = checker.validate_file_format(profiler, path)
+    assert not ok
+    assert reason in " ".join(issues)
+
+
+@pytest.mark.parametrize("profiler, text, reason", [
+    # raw Kaiju output per read instead of the table of kaiju2table
+    ("kaiju", "C\tread1\t562\nU\tread2\t0\n", "3 columns"),
+    ("bracken", "50.00\t5\t5\tS\t562\tEscherichia coli\n", "6 columns"),
+    ("bracken", "a\tb\tc\td\te\tf\tg\nE. coli\t562\tS\t5\t0\t5\t1.0\n", "header"),
+    ("diamond", "read1\tWP_000000001.1\t1e-10\n", "taxonomy ID"),
+    ("megan6", "Escherichia coli\t50.0\n", "taxonomy ID"),
+    ("kraken2", "50.00\t5\tmany\tS\t562\tEscherichia coli\n", "count"),
+    # taxpasta skips the first three lines of mOTUs output, whatever they contain
+    ("motus", "#consensus_taxonomy\tNCBI_tax_id\ts1\nEscherichia coli\t562\t5\nEscherichia sp.\tNA\t0\n", "three"),
+])
+def test_wrong_layout_is_rejected(checker, tmp_path, profiler, text, reason):
+    path = tmp_path / "profile.txt"
+    path.write_text(text)
+    ok, issues = checker.validate_file_format(profiler, path)
+    assert not ok
+    assert reason in " ".join(issues)
+
+
+def test_missing_taxonomy_ids_are_accepted_where_taxpasta_does(checker, tmp_path):
+    kaiju = tmp_path / "kaiju.tsv"
+    kaiju.write_text("file\tpercent\treads\ttaxon_id\ttaxon_name\nk.out\t60.0\t6\t562\tEscherichia coli\n"
+                     "k.out\t40.0\t4\tNA\tunclassified\n")
+    assert checker.validate_file_format("kaiju", kaiju) == (True, [])
+    # MetaPhlAn 4: clades without a taxonomy ID, and the row of unclassified reads
+    metaphlan = tmp_path / "metaphlan.txt"
+    metaphlan.write_text("#clade_name\tNCBI_tax_id\trelative_abundance\tadditional_species\n"
+                         "UNCLASSIFIED\t-1\t10.0\t\nk__Bacteria\t2\t90.0\t\nk__Bacteria|p__GGB1\t2|\t90.0\t\n")
+    assert checker.validate_file_format("metaphlan", metaphlan) == (True, [])
 
 
 def test_kraken2_report_with_minimizer_columns_is_valid(checker, tmp_path):
@@ -53,24 +114,23 @@ def test_header_only_metaphlan_profile_is_rejected(checker, tmp_path):
     profile.write_text("#mpa_vJan21\n#clade_name\tNCBI_tax_id\trelative_abundance\n")
     ok, issues = checker.validate_file_format("metaphlan", profile)
     assert not ok
-    assert "no data lines" in issues[0]
+    assert "no data rows" in issues[0]
 
 
-def test_wrong_column_count_and_extension_are_reported(checker, tmp_path):
+def test_gzipped_output_is_read(checker, tmp_path):
+    path = tmp_path / "megan.txt.gz"  # as written by nf-core/taxprofiler for MALT
+    path.write_bytes(gzip.compress(b"562\t50.0\n"))
+    assert checker.validate_file_format("megan6", path) == (True, [])
+
+
+def test_extension_is_not_checked_and_line_numbers_are_given(checker, tmp_path):
     report = tmp_path / "sample.csv"
-    report.write_text("50.0\t5\t562\n")
+    report.write_text("50.0\t5\t5\tS\t562\tEscherichia coli\n")
+    assert checker.validate_file_format("centrifuge", report) == (True, [])
+    report.write_text("50.0\t5\t5\tS\t562\tEscherichia coli\n50.0\t5\t562\n")
     ok, issues = checker.validate_file_format("centrifuge", report)
     assert not ok
-    assert any("does not match expected extensions" in issue for issue in issues)
-    assert any("expects at least 6" in issue for issue in issues)
-
-
-def test_inconsistent_column_counts_are_only_a_warning(checker, tmp_path):
-    out = tmp_path / "sample.kaiju"
-    out.write_text("C\tread1\t562\nC\tread2\t562\textra\n")
-    ok, issues = checker.validate_file_format("kaiju", out)
-    assert ok
-    assert any(issue.startswith("WARNING: Inconsistent column counts") for issue in issues)
+    assert issues[0].startswith("Line 2: 3 columns")
 
 
 def run_cli(*args):
@@ -87,4 +147,7 @@ def test_cli_exit_codes(test_data, tmp_path):
     spec = run_cli("metaphlan", "--show-spec")
     assert spec.returncode == 0
     assert "Format specification for metaphlan" in spec.stdout
+    assert "metaphlan" in spec.stdout
     assert run_cli("blast", "--show-spec").returncode == 1
+    # names as in the samplesheet
+    assert run_cli("MetaPhlAn4", str(test_data / "profiler_outputs" / "sample1_metaphlan.profile")).returncode == 0

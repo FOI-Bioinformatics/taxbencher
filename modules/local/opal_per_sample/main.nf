@@ -2,9 +2,7 @@ process OPAL_PER_SAMPLE {
     tag "$meta.id"
     label 'process_low'
 
-    // NOTE: OPAL 1.0.13 has known issues with minimal datasets (<100 taxa)
-    // Spider plots may fail with small test data. Use realistic datasets for production.
-    // See: https://github.com/CAMI-challenge/OPAL/issues
+    // The plotting code of OPAL 1.0.13 can stop on degenerate profiles (e.g. header-only, single rank)
     conda "${moduleDir}/environment.yml"
     container "${ workflow.containerEngine in ['singularity', 'apptainer'] && !task.ext.singularity_pull_docker_container ?
         'https://depot.galaxyproject.org/singularity/cami-opal:1.0.13--pyhdfd78af_0' :
@@ -96,7 +94,7 @@ process OPAL_PER_SAMPLE {
         echo "Common issues:" >&2
         echo "  1. Incompatible format between gold standard and predictions" >&2
         echo "  2. Missing required taxonomy ranks" >&2
-        echo "  3. OPAL 1.0.13 bug with minimal datasets (<100 taxa)" >&2
+        echo "  3. A profile that the plotting code of OPAL 1.0.13 cannot handle, e.g. with a single rank" >&2
         echo "" >&2
         echo "See opal.log for detailed error messages" >&2
         if grep -qF "'F1 score'] not in index" opal.log; then

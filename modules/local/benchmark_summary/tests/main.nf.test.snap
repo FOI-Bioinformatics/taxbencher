@@ -33,7 +33,7 @@
                     [
                         "BENCHMARK_SUMMARY",
                         "summarise_benchmark",
-                        "1.1.0"
+                        "1.2.0"
                     ]
                 ],
                 "multiqc": [
@@ -67,7 +67,7 @@
                     [
                         "BENCHMARK_SUMMARY",
                         "summarise_benchmark",
-                        "1.1.0"
+                        "1.2.0"
                     ]
                 ]
             }
@@ -112,7 +112,7 @@
                     [
                         "BENCHMARK_SUMMARY",
                         "summarise_benchmark",
-                        "1.1.0"
+                        "1.2.0"
                     ]
                 ]
             }

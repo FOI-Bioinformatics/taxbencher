@@ -26,8 +26,7 @@ is used, because the pipeline runs this script in a plain Python container.
 
 Multi-sample files (several @SampleID blocks) are supported.
 
-Exit status: 0 when valid or when only warnings were found, 1 when errors were
-found with --strict, or always 1 on errors when --strict is given.
+Exit status: 1 when errors were found and --strict is given, otherwise 0.
 
 Usage:
     validate_bioboxes.py <input_file> [--strict] [--sample-id ID ...] [--taxdump DIR]
@@ -415,7 +414,7 @@ Reference: https://github.com/bioboxes/rfc/tree/master/data-format
                         help="Rank range given to OPAL with -r; the evaluated samples need an abundance above zero "
                              f"in it (default: {DEFAULT_OPAL_RANKS})")
     parser.add_argument("--quiet", action="store_true", help="Only print the verdict and problems")
-    parser.add_argument("--version", action="version", version="%(prog)s 2.0.0")
+    parser.add_argument("--version", action="version", version="%(prog)s 2.1.0")
     args = parser.parse_args()
 
     print(f"Validating: {args.input_file}")

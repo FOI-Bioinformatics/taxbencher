@@ -48,7 +48,7 @@ except ImportError as exc:  # pragma: no cover - depends on environment
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from cami_profile import read_blocks  # noqa: E402
 
-__version__ = "2.1.0"
+__version__ = "2.2.0"
 
 GOLD_STANDARD_LABEL = "Gold standard"
 RANK_ORDER = ["superkingdom", "phylum", "class", "order", "family", "genus", "species", "strain"]

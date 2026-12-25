@@ -9,7 +9,7 @@ keywords:
   - CAMI
 tools:
   - "opal":
-      description: OPAL computes reference-independent accuracy metrics for taxonomic profiling, developed for the CAMI challenge
+      description: OPAL compares taxonomic profiles with a gold standard profile, developed for the CAMI challenge
       homepage: https://github.com/CAMI-challenge/OPAL
       documentation: https://github.com/CAMI-challenge/OPAL/blob/master/README.md
       doi: "10.1186/s13059-019-1646-y"

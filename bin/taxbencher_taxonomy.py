@@ -35,7 +35,7 @@ import zlib
 from pathlib import Path
 from typing import Dict, List, Optional, Sequence, Tuple, Union
 
-__version__ = "1.0.0"
+__version__ = "1.1.0"
 
 NCBI_TAXDUMP_URL = "https://ftp.ncbi.nlm.nih.gov/pub/taxonomy/taxdump.tar.gz"
 DOWNLOAD_TIMEOUT = 60  # seconds without data

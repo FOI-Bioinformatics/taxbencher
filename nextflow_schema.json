@@ -69,7 +69,7 @@
                     "minimum": 0,
                     "maximum": 100,
                     "description": "Stop if more than this percentage of a profile is on taxonomy IDs that cannot be resolved.",
-                    "help_text": "The percentage refers to the total input of a profile, including unclassified reads; unclassified reads (taxid 0) do not count as unresolved. A high value usually means that the profile was made with a different taxonomy version than the taxdump. For cumulative profiles (MetaPhlAn), only abundance that is not part of a resolved taxon counts, which is an estimate (lower bound) unless the profile has an id_lineage column. Set to 100 to disable the limit. The shares of every profile are written to `<label>_conversion_qc.tsv` and shown in the MultiQC report.",
+                    "help_text": "The percentage refers to the total input of a profile, including unclassified reads; unclassified reads (taxid 0) do not count as unresolved. A high value usually means that the profile was made with a different taxonomy version than the taxdump. For cumulative profiles (MetaPhlAn), only abundance that is not part of a resolved taxon counts, which is an estimate, usually a lower bound, unless the profile has an id_lineage column. Set to 100 to disable the limit. The shares of every profile are written to `<label>_conversion_qc.tsv` and shown in the MultiQC report.",
                     "fa_icon": "fas fa-question-circle"
                 },
                 "opal_normalize": {
@@ -81,14 +81,15 @@
                 "opal_filter": {
                     "type": "number",
                     "minimum": 0,
-                    "maximum": 100,
+                    "exclusiveMaximum": 100,
                     "description": "Pass -f to OPAL: filter out predictions with the smallest relative abundances summing up to this percentage within a rank (also reports unfiltered metrics).",
                     "fa_icon": "fas fa-filter"
                 },
                 "opal_ranks": {
                     "type": "string",
                     "pattern": "^(superkingdom|phylum|class|order|family|genus|species|strain),(superkingdom|phylum|class|order|family|genus|species|strain)$",
-                    "description": "Highest and lowest taxonomic rank OPAL uses for performance rankings, comma separated (OPAL default: superkingdom,species).",
+                    "description": "Highest and lowest taxonomic rank of the performance ranking in OPAL's results.html, comma separated (OPAL default: superkingdom,species).",
+                    "help_text": "Only the ranking in results.html depends on this range. OPAL's results.tsv, the per-sample tables and the summary across samples cover all ranks of the gold standard. Every evaluated sample needs gold standard entries at one or more ranks of the range.",
                     "fa_icon": "fas fa-layer-group"
                 },
                 "email": {

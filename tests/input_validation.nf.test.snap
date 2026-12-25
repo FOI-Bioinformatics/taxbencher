@@ -5,10 +5,10 @@
                 "BENCHMARK_SUMMARY": {
                     "pandas": "3.1.0",
                     "python": "3.11.18",
-                    "summarise_benchmark": "1.1.0"
+                    "summarise_benchmark": "1.2.0"
                 },
                 "COMPARATIVE_ANALYSIS": {
-                    "comparative_analysis": "2.1.0",
+                    "comparative_analysis": "2.2.0",
                     "python": "3.11.18"
                 },
                 "OPAL_PER_SAMPLE": {
@@ -25,11 +25,11 @@
                     "pandas": "2.2.2",
                     "python": "3.12.3",
                     "taxopy": "0.12.0",
-                    "taxpasta_to_bioboxes": "2.1.0"
+                    "taxpasta_to_bioboxes": "2.2.0"
                 },
                 "VALIDATE_GOLD_STANDARD": {
                     "python": "3.11.10",
-                    "validate_bioboxes": "2.0.0"
+                    "validate_bioboxes": "2.1.0"
                 },
                 "Workflow": {
                     "FOI-Bioinformatics/taxbencher": "v1.6.0dev"
@@ -48,10 +48,10 @@
                 "BENCHMARK_SUMMARY": {
                     "pandas": "3.1.0",
                     "python": "3.11.18",
-                    "summarise_benchmark": "1.1.0"
+                    "summarise_benchmark": "1.2.0"
                 },
                 "COMPARATIVE_ANALYSIS": {
-                    "comparative_analysis": "2.1.0",
+                    "comparative_analysis": "2.2.0",
                     "python": "3.11.18"
                 },
                 "OPAL_PER_SAMPLE": {
@@ -65,11 +65,11 @@
                     "pandas": "2.2.2",
                     "python": "3.12.3",
                     "taxopy": "0.12.0",
-                    "taxpasta_to_bioboxes": "2.1.0"
+                    "taxpasta_to_bioboxes": "2.2.0"
                 },
                 "VALIDATE_GOLD_STANDARD": {
                     "python": "3.11.10",
-                    "validate_bioboxes": "2.0.0"
+                    "validate_bioboxes": "2.1.0"
                 },
                 "Workflow": {
                     "FOI-Bioinformatics/taxbencher": "v1.6.0dev"
@@ -88,10 +88,10 @@
                 "BENCHMARK_SUMMARY": {
                     "pandas": "3.1.0",
                     "python": "3.11.18",
-                    "summarise_benchmark": "1.1.0"
+                    "summarise_benchmark": "1.2.0"
                 },
                 "COMPARATIVE_ANALYSIS": {
-                    "comparative_analysis": "2.1.0",
+                    "comparative_analysis": "2.2.0",
                     "python": "3.11.18"
                 },
                 "OPAL_PER_SAMPLE": {
@@ -105,11 +105,11 @@
                     "pandas": "2.2.2",
                     "python": "3.12.3",
                     "taxopy": "0.12.0",
-                    "taxpasta_to_bioboxes": "2.1.0"
+                    "taxpasta_to_bioboxes": "2.2.0"
                 },
                 "VALIDATE_GOLD_STANDARD": {
                     "python": "3.11.10",
-                    "validate_bioboxes": "2.0.0"
+                    "validate_bioboxes": "2.1.0"
                 },
                 "Workflow": {
                     "FOI-Bioinformatics/taxbencher": "v1.6.0dev"
@@ -128,10 +128,10 @@
                 "BENCHMARK_SUMMARY": {
                     "pandas": "3.1.0",
                     "python": "3.11.18",
-                    "summarise_benchmark": "1.1.0"
+                    "summarise_benchmark": "1.2.0"
                 },
                 "COMPARATIVE_ANALYSIS": {
-                    "comparative_analysis": "2.1.0",
+                    "comparative_analysis": "2.2.0",
                     "python": "3.11.18"
                 },
                 "OPAL_PER_SAMPLE": {
@@ -145,11 +145,11 @@
                     "pandas": "2.2.2",
                     "python": "3.12.3",
                     "taxopy": "0.12.0",
-                    "taxpasta_to_bioboxes": "2.1.0"
+                    "taxpasta_to_bioboxes": "2.2.0"
                 },
                 "VALIDATE_GOLD_STANDARD": {
                     "python": "3.11.10",
-                    "validate_bioboxes": "2.0.0"
+                    "validate_bioboxes": "2.1.0"
                 },
                 "Workflow": {
                     "FOI-Bioinformatics/taxbencher": "v1.6.0dev"
@@ -168,10 +168,10 @@
                 "BENCHMARK_SUMMARY": {
                     "pandas": "3.1.0",
                     "python": "3.11.18",
-                    "summarise_benchmark": "1.1.0"
+                    "summarise_benchmark": "1.2.0"
                 },
                 "COMPARATIVE_ANALYSIS": {
-                    "comparative_analysis": "2.1.0",
+                    "comparative_analysis": "2.2.0",
                     "python": "3.11.18"
                 },
                 "OPAL_PER_SAMPLE": {
@@ -181,11 +181,11 @@
                     "pandas": "2.2.2",
                     "python": "3.12.3",
                     "taxopy": "0.12.0",
-                    "taxpasta_to_bioboxes": "2.1.0"
+                    "taxpasta_to_bioboxes": "2.2.0"
                 },
                 "VALIDATE_GOLD_STANDARD": {
                     "python": "3.11.10",
-                    "validate_bioboxes": "2.0.0"
+                    "validate_bioboxes": "2.1.0"
                 },
                 "Workflow": {
                     "FOI-Bioinformatics/taxbencher": "v1.6.0dev"

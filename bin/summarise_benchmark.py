@@ -48,7 +48,7 @@ from typing import List, Optional
 
 import pandas as pd
 
-__version__ = "1.1.0"
+__version__ = "1.2.0"
 
 GOLD_STANDARD_LABEL = "Gold standard"
 RANK_ORDER = ["superkingdom", "phylum", "class", "order", "family", "genus", "species", "strain"]

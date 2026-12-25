@@ -311,7 +311,7 @@ def toolBibliographyText() {
             "<li>Meyer, F., Bremges, A., Belmann, P., Janssen, S., McHardy, A. C., & Koslicki, D. (2019). Assessing taxonomic metagenome profilers with OPAL. Genome Biology, 20, 51. doi: 10.1186/s13059-019-1646-y</li>",
             "<li>Beber, M. E., Borry, M., Stamouli, S., & Fellows Yates, J. A. (2023). taxpasta: TAXonomic Profile Aggregation and STAndardization. Journal of Open Source Software, 8(87), 5627. doi: 10.21105/joss.05627</li>",
             "<li>Camargo, A. P. taxopy: A Python package for obtaining complete lineages and the lowest common ancestor (LCA) from a set of taxonomic identifiers. https://github.com/apcamargo/taxopy</li>",
-            "<li>Ewels, P., Magnusson, M., Lundin, S., & Käller, M. (2016). MultiQC: summarize analysis results from multiple tools and samples in a single report. Bioinformatics, 32(19), 3047–3048. doi: 10.1093/bioinformatics/btw354</li>"
+            "<li>Ewels, P., Magnusson, M., Lundin, S., & K&auml;ller, M. (2016). MultiQC: summarize analysis results from multiple tools and samples in a single report. Bioinformatics, 32(19), 3047&ndash;3048. doi: 10.1093/bioinformatics/btw354</li>"
         ].join(' ').trim()
 
     return reference_text
