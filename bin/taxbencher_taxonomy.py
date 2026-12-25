@@ -23,6 +23,7 @@ Command line (used by the PREPARE_TAXDUMP module)::
 """
 
 import argparse
+import contextlib
 import http.client
 import logging
 import shutil
@@ -33,7 +34,7 @@ import urllib.request
 import zipfile
 import zlib
 from pathlib import Path
-from typing import Dict, List, Optional, Sequence, Tuple, Union
+from typing import Dict, Iterator, List, Optional, Sequence, Tuple, Union
 
 __version__ = "1.1.0"
 
@@ -168,17 +169,19 @@ def download_taxdump(dest: PathLike) -> Path:
             ) from exc
 
 
-def taxdump_dir(taxdump: PathLike, workdir: Optional[PathLike] = None) -> Path:
-    """Return a directory holding the .dmp files: the path itself or an extracted archive."""
+@contextlib.contextmanager
+def taxdump_dir(taxdump: PathLike) -> Iterator[Path]:
+    """Directory holding the .dmp files: the path itself, or a temporary one for an archive."""
     taxdump = Path(taxdump)
     if taxdump.is_dir():
         missing = [name for name in REQUIRED_DMP if not (taxdump / name).is_file()]
         if missing:
             raise FileNotFoundError(f"taxdump directory {taxdump} lacks {', '.join(missing)}")
-        return taxdump
-    dest = Path(workdir or Path.cwd()) / "taxdump_extracted"
-    logging.info(f"Extracting {taxdump} to {dest}")
-    return extract_taxdump(taxdump, dest)
+        yield taxdump
+        return
+    with tempfile.TemporaryDirectory(prefix="taxdump_") as tmp:
+        logging.info(f"Extracting {taxdump}")
+        yield extract_taxdump(taxdump, tmp)
 
 
 class TaxonomyResolver:
@@ -201,15 +204,16 @@ class TaxonomyResolver:
             )
             self._db = taxopy.TaxDb(taxdb_dir=str(target), keep_files=True)
         else:
-            directory = taxdump_dir(taxdump, workdir)
-            merged = directory / "merged.dmp"
-            logging.info(f"Loading NCBI taxonomy from {directory}")
-            self._db = taxopy.TaxDb(
-                nodes_dmp=str(directory / "nodes.dmp"),
-                names_dmp=str(directory / "names.dmp"),
-                merged_dmp=str(merged) if merged.is_file() and merged.stat().st_size else None,
-                keep_files=True,
-            )
+            # taxopy reads the files at once, so a temporary directory is no longer needed afterwards
+            with taxdump_dir(taxdump) as directory:
+                merged = directory / "merged.dmp"
+                logging.info(f"Loading NCBI taxonomy from {taxdump}")
+                self._db = taxopy.TaxDb(
+                    nodes_dmp=str(directory / "nodes.dmp"),
+                    names_dmp=str(directory / "names.dmp"),
+                    merged_dmp=str(merged) if merged.is_file() and merged.stat().st_size else None,
+                    keep_files=True,
+                )
         self._merged: Dict[int, int] = dict(getattr(self._db, "oldtaxid2newtaxid", None) or {})
         self._cache: Dict[int, Optional[Lineage]] = {}
 

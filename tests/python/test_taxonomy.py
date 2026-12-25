@@ -36,7 +36,7 @@ def test_archive_and_directory_give_same_lineage(taxonomy, taxdump, taxonomy_dir
     from_archive = taxonomy.TaxonomyResolver(taxdump).resolve(ECOLI)
     from_dir = taxonomy.TaxonomyResolver(taxonomy_dir).resolve(ECOLI)
     assert from_archive.taxids == from_dir.taxids
-    assert (tmp_path / "taxdump_extracted" / "nodes.dmp").is_file()
+    assert not list(tmp_path.iterdir())  # the archive is extracted to a temporary directory
 
 
 def test_extract_zip_with_subdirectory_and_without_merged(taxonomy, taxonomy_dir, tmp_path):
@@ -60,7 +60,7 @@ def test_extract_rejects_archive_without_names(taxonomy, taxonomy_dir, tmp_path)
 
 def test_directory_without_dmp_files_is_rejected(taxonomy, tmp_path):
     with pytest.raises(FileNotFoundError, match="nodes.dmp"):
-        taxonomy.taxdump_dir(tmp_path)
+        taxonomy.TaxonomyResolver(tmp_path)
 
 
 def test_cli_extract(taxonomy, taxdump, tmp_path, capsys):

@@ -54,8 +54,9 @@ process TAXPASTA_STANDARDISE {
         echo "Input file: $profiler_output" >&2
         echo "" >&2
         echo "Common issues:" >&2
-        echo "  1. File format doesn't match classifier expectation" >&2
-        echo "  2. Incorrect file extension (see docs/raw-inputs.md for supported formats)" >&2
+        echo "  1. The file is not the output that taxpasta reads for this classifier" >&2
+        echo "     (see the table of accepted files in docs/raw-inputs.md)" >&2
+        echo "  2. Gzipped MetaPhlAn profile (taxpasta reads only uncompressed ones)" >&2
         echo "  3. Malformed input file (missing columns, wrong delimiter)" >&2
         echo "" >&2
         echo "See taxpasta.log for detailed error messages" >&2

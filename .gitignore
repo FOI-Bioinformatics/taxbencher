@@ -21,3 +21,5 @@ results_*/
 *.log
 !.nf-core.log
 .nf-test-*.nf
+# "testing*" above is meant for local test output; prettier reads this file as well
+!docs/development/testing.md

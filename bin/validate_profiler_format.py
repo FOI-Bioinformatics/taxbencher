@@ -4,7 +4,7 @@ Check the layout of raw profiler output before running the pipeline.
 
 The checks follow the readers of taxpasta 0.7.0 (number of columns, column names, taxonomy IDs and
 counts), without running taxpasta. A file that passes can still be rejected by taxpasta, e.g. for
-values out of range. The file extension is not checked, because taxpasta does not use it.
+values out of range. File extensions are not checked, except that .gz marks a gzipped file.
 
 Usage:
     python3 validate_profiler_format.py <profiler> <file>
@@ -153,6 +153,9 @@ def validate_file_format(profiler: str, file_path: Path) -> tuple[bool, list[str
         return False, [f"Unknown profiler '{profiler}'", f"Supported profilers: {', '.join(sorted(PROFILER_SPECS))}"]
     if not file_path.exists():
         return False, [f"File does not exist: {file_path}"]
+
+    if profiler == "metaphlan" and file_path.suffix == ".gz":
+        return False, ["taxpasta 0.7.0 cannot read gzipped MetaPhlAn profiles; decompress the file first"]
 
     spec = PROFILER_SPECS[profiler]
     try:

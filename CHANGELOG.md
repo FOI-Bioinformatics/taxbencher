@@ -20,7 +20,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `<label>_conversion_qc.tsv` and a MultiQC table "Conversion quality": classified, unclassified, unresolved and
   above-rank shares of the total input of each profile.
 - `tests/results.nf.test` compares OPAL metrics with values calculated without OPAL, and tests `--opal_ranks`,
-  `--include_unclassified` and profiler names in raw input. Module tests of failing tasks now check the reason.
+  `--opal_normalize`, `--opal_filter`, `--include_unclassified` and profiler names in raw input. Module tests of failing tasks now check the reason.
 
 - `validate_taxpasta.py --count-column` checks one sample of a table with one column per sample.
 
@@ -28,8 +28,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Version bumped to 1.6.0dev after the 1.5.0 release.
 - `validate_profiler_format.py` checks the column layouts read by taxpasta 0.7.0 instead of file extensions. It rejected
-  valid ganon, MEGAN6, DIAMOND and KMCP files. It also reads gzipped files and `metaphlan*` names.
+  valid ganon, MEGAN6, DIAMOND and KMCP files. It also reads gzipped files, except for MetaPhlAn, where taxpasta 0.7.0 cannot read them, and
+  accepts `metaphlan*` names.
 - `validate_taxpasta.py` reads tables in the same way as the converter and therefore needs pandas.
+- Scripts that are given a taxdump archive extract it to a temporary directory, no longer to `taxdump_extracted/` in the
+  current directory.
 - `--opal_filter` must be below 100, since OPAL cannot evaluate empty profiles.
 - Script versions raised: `comparative_analysis.py` 2.2.0, `summarise_benchmark.py` 1.2.0, `taxpasta_to_bioboxes.py` 2.2.0,
   `validate_bioboxes.py` 2.1.0, `taxbencher_taxonomy.py` 1.1.0.

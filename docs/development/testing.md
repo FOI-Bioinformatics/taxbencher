@@ -28,14 +28,14 @@ nf-test test tests/results.nf.test --profile +docker                # one pipeli
 
 `+conda` and `+singularity` work in the same way. The first run with conda builds the environments, which takes several minutes.
 
-| Tests                            | Content                                                                             |
-| -------------------------------- | ----------------------------------------------------------------------------------- |
-| `modules/local/*/tests/`         | Each local module, with failing input and a stub run where useful                   |
-| `workflows/tests/`               | Detection of the input format                                                       |
-| `tests/default.nf.test`          | Output of the profiles `test`, `test_raw` and `test_realistic` (snapshots)          |
-| `tests/input_validation.nf.test` | Samplesheet and gold standard errors, and when a taxdump is prepared                |
-| `tests/multisample.nf.test`      | Two samples, classifier variants, tables with one column per sample                 |
-| `tests/results.nf.test`          | OPAL metrics compared with values calculated without OPAL, and pipeline parameters  |
+| Tests                            | Content                                                                            |
+| -------------------------------- | ---------------------------------------------------------------------------------- |
+| `modules/local/*/tests/`         | Each local module, with failing input and a stub run where useful                  |
+| `workflows/tests/`               | Detection of the input format                                                      |
+| `tests/default.nf.test`          | Output of the profiles `test`, `test_raw` and `test_realistic` (snapshots)         |
+| `tests/input_validation.nf.test` | Samplesheet and gold standard errors, and when a taxdump is prepared               |
+| `tests/multisample.nf.test`      | Two samples, classifier variants, tables with one column per sample                |
+| `tests/results.nf.test`          | OPAL metrics compared with values calculated without OPAL, and pipeline parameters |
 
 On ARM64 hosts with emulation, `tests/default.nf.test` does not match its snapshots, because MultiQC does not write
 `multiqc_plots/` there. The other tests can be used.
@@ -105,7 +105,6 @@ The software versions in the snapshots include the versions of the scripts in `b
 the snapshots of its module and of the pipeline tests.
 
 ## Tests that do not depend on snapshots
-
 
 A snapshot detects a change but not whether the recorded result was right. `tests/results.nf.test` therefore compares
 metrics with values calculated without OPAL, and has no snapshot of output files, so it can also be run where the file lists of

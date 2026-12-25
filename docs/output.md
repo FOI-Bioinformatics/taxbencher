@@ -387,7 +387,7 @@ Before interpreting results, verify:
 1. All input taxpasta files were valid (use `validate_taxpasta.py`)
 2. Gold standard format is correct (use `validate_bioboxes.py`)
 3. Pipeline completed without errors
-4. Check `pipeline_info/execution_report.html` for warnings
+4. Check `pipeline_info/execution_report_<timestamp>.html` for warnings
 
 See [helper scripts](usage.md#helper-scripts).
 

@@ -123,6 +123,15 @@ def test_gzipped_output_is_read(checker, tmp_path):
     assert checker.validate_file_format("megan6", path) == (True, [])
 
 
+def test_gzipped_metaphlan_profile_is_rejected(checker, test_data, tmp_path):
+    # taxpasta 0.7.0 opens MetaPhlAn profiles as plain text
+    path = tmp_path / "sample.profile.gz"
+    path.write_bytes(gzip.compress((test_data / "profiler_outputs" / "sample1_metaphlan.profile").read_bytes()))
+    ok, issues = checker.validate_file_format("metaphlan", path)
+    assert not ok
+    assert "gzipped" in issues[0]
+
+
 def test_extension_is_not_checked_and_line_numbers_are_given(checker, tmp_path):
     report = tmp_path / "sample.csv"
     report.write_text("50.0\t5\t5\tS\t562\tEscherichia coli\n")

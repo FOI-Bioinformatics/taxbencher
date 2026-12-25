@@ -43,8 +43,9 @@ accepts one kind of file per profiler:
 Notes:
 
 - `kaiju2table` summarises the reads at one rank, so ranks below it are missing from the profile.
-- For ganon, taxpasta uses only the reads with a unique match.
-- MetaPhlAn files need the fourth column (`additional_species`), which may be empty.
+- For ganon, taxpasta uses only the reads with a unique match, and it cuts IDs such as `562.9` to 562.
+- MetaPhlAn files need the fourth column (`additional_species`), which may be empty, and must not be gzipped. The files of
+  the other profilers may be gzipped (`.gz`).
 - `taxonomy_db: GTDB` is not possible with raw output, because no lineage columns are added; see
   [taxonomy database](usage.md#taxonomy-database---taxdump).
 
