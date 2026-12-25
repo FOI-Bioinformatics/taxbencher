@@ -145,7 +145,7 @@ See [docs/development/architecture.md](docs/development/architecture.md) for det
 ### TAXPASTA_TO_BIOBOXES
 
 **Purpose**: Converts taxpasta TSV to CAMI Bioboxes format (per-rank clade abundances)
-**Uses**: Python + taxopy (or taxpasta lineage columns) for taxonomy lookups; `--abundance-mode direct|clade`
+**Uses**: Python + taxopy for taxonomy lookups (taxpasta lineage columns for GTDB, without a taxdump, or for IDs absent from it); `--abundance-mode direct|clade`
 **Container**: taxpasta biocontainer (pandas + taxopy), shared with TAXPASTA_STANDARDISE and PREPARE_TAXDUMP
 **Fails** instead of writing empty profiles (unknown taxids, inconsistent abundance mode)
 

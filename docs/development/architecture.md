@@ -97,7 +97,7 @@ Supported profilers:
 **Process**:
 
 1. Read taxpasta TSV (taxonomy_id, count columns)
-2. Look up full taxonomy lineages (taxpasta lineage columns, else the NCBI taxdump via taxopy)
+2. Look up full taxonomy lineages (NCBI taxdump via taxopy; taxpasta lineage columns for GTDB or without a taxdump)
 3. Calculate percentages from counts
 4. Generate CAMI Bioboxes format with headers and lineage paths
 

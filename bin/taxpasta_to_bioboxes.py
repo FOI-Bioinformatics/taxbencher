@@ -22,16 +22,19 @@ Percentages are expressed relative to all *classified* reads (taxonomy ID 0 is
 treated as unclassified and excluded from the denominator unless
 ``--include-unclassified`` is given).
 
-Lineage information is taken, in order of preference, from
+Lineage information is taken from
 
-1. taxpasta lineage columns (``id_lineage`` and ``rank_lineage``, optionally
-   ``lineage``), produced with
-   ``taxpasta standardise --add-id-lineage --add-rank-lineage --add-lineage``;
-2. the NCBI taxonomy via taxopy, from a local taxdump (``--taxdump``: an
-   extracted directory or a ``taxdump.tar.gz``/``taxdmp_*.zip`` archive,
-   recommended for reproducibility) or, without ``--taxdump``, from a copy of
-   the current NCBI taxdump downloaded at run time. Merged taxonomy IDs are
-   translated to their current ID.
+* the NCBI taxonomy via taxopy, if a local taxdump is given (``--taxdump``: an
+  extracted directory or a ``taxdump.tar.gz``/``taxdmp_*.zip`` archive,
+  recommended for reproducibility). Merged taxonomy IDs are translated to their
+  current ID. This also applies to profiles with lineage columns, so that all
+  profiles and the gold standard refer to one taxonomy; the columns are then used
+  only for IDs that are absent from the taxdump;
+* taxpasta lineage columns (``id_lineage`` and ``rank_lineage``, optionally
+  ``lineage``), without a taxdump, with ``--no-taxonomy`` and for taxonomies other
+  than NCBI. They are produced with
+  ``taxpasta standardise --add-id-lineage --add-rank-lineage --add-lineage``;
+* a copy of the current NCBI taxdump downloaded at run time, if neither is given.
 
 TAXPATH/TAXPATHSN are restricted to the ranks in ``@Ranks`` (empty fields for
 ranks missing from a lineage), which is what OPAL expects for its tree based
@@ -122,6 +125,25 @@ class LineageColumnResolver:
         return {"id_lineage", "rank_lineage"}.issubset(df.columns)
 
 
+class TaxdumpFirstResolver:
+    """Resolve lineages from a taxdump, and from the lineage columns for IDs absent from it."""
+
+    def __init__(self, taxonomy: TaxonomyResolver, columns: LineageColumnResolver):
+        self._taxonomy = taxonomy
+        self._columns = columns
+        self.from_columns: List[int] = []
+
+    def resolve(self, taxid: int) -> Optional[Lineage]:
+        lineage = self._taxonomy.resolve(taxid)
+        if lineage is not None:
+            return lineage
+        lineage = self._columns.resolve(taxid)
+        if lineage is None:
+            return None
+        self.from_columns.append(taxid)
+        return Lineage([self._taxonomy.current_taxid(t) for t in lineage.taxids], lineage.ranks, lineage.names)
+
+
 def read_profile(input_file: Path) -> pd.DataFrame:
     try:
         df = pd.read_csv(input_file, sep="\t", dtype={"taxonomy_id": str}, comment=None)
@@ -189,8 +211,12 @@ def convert_taxpasta_to_bioboxes(
 
     # Choose taxonomy source
     if LineageColumnResolver.available(df):
-        logging.info("Using lineage columns from taxpasta output for taxonomy")
         resolver = LineageColumnResolver(df)
+        if taxdump is not None and use_taxonomy and taxonomy_db.upper() == "NCBI":
+            logging.info("Using the taxdump for taxonomy, and lineage columns for IDs absent from it")
+            resolver = TaxdumpFirstResolver(TaxonomyResolver(taxdump=taxdump), resolver)
+        else:
+            logging.info("Using lineage columns from taxpasta output for taxonomy")
     else:
         if taxonomy_db.upper() != "NCBI":
             raise RuntimeError(
@@ -263,7 +289,9 @@ def convert_taxpasta_to_bioboxes(
                 # the species, as in direct mode and in fix_gold_standard.py). Deeper strain-like
                 # nodes are collected and resolved after the loop, so they are neither written
                 # with their ancestor's TAXPATH nor counted twice.
-                strain_members[strain_node[0]][own_taxid] = (count, list(lineage.taxids))
+                # (an outdated and a current ID of one taxon are summed, as at the other ranks)
+                listed = strain_members[strain_node[0]].get(own_taxid, (0.0, []))[0]
+                strain_members[strain_node[0]][own_taxid] = (listed + count, list(lineage.taxids))
                 node_info[("strain", strain_node[0])] = (strain_node[1], *path_for("strain"))
                 continue
             if own_rank not in ranks or own_rank not in selected:
@@ -314,6 +342,12 @@ def convert_taxpasta_to_bioboxes(
             f"{len(unresolved_taxa)} taxonomy IDs not found in taxonomy and skipped "
             f"({pct:.2f}% of classified abundance): {shown}{more}"
         )
+    if isinstance(resolver, TaxdumpFirstResolver) and resolver.from_columns:
+        absent = resolver.from_columns
+        shown = ", ".join(str(t) for t in absent[:10])
+        more = f" (+{len(absent) - 10} more)" if len(absent) > 10 else ""
+        logging.warning(f"{len(absent)} taxonomy IDs not found in the taxdump; their lineage columns were used: "
+                        f"{shown}{more}")
     if above_rank_count:
         logging.info(
             f"{above_rank_count:g} counts assigned above the highest requested rank "
@@ -419,10 +453,10 @@ Examples:
                         help="Drop entries below this percentage (default: 0, keep all non-zero)")
     parser.add_argument("--taxdump", type=Path, default=None,
                         help="NCBI taxdump: directory with nodes.dmp/names.dmp/merged.dmp, or a "
-                             "taxdump.tar.gz / taxdmp_*.zip archive (recommended; without it the "
-                             "current taxonomy is downloaded)")
+                             "taxdump.tar.gz / taxdmp_*.zip archive (recommended; without it the lineage "
+                             "columns are used or, if there are none, the current taxonomy is downloaded)")
     parser.add_argument("--no-taxonomy", action="store_true",
-                        help="Disable taxonomy lookups; requires taxpasta lineage columns in the input")
+                        help="Disable taxonomy lookups, also with --taxdump; requires taxpasta lineage columns in the input")
     parser.add_argument("--allow-empty", action="store_true",
                         help="Write a header-only file instead of failing when no taxa can be placed")
     parser.add_argument("-v", "--verbose", action="store_true", help="Enable verbose logging")

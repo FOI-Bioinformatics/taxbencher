@@ -1,5 +1,6 @@
 """Unit tests for bin/taxbencher_taxonomy.py (taxopy-based lineage lookups)."""
 
+import io
 import shutil
 import tarfile
 import zipfile
@@ -81,6 +82,38 @@ def test_download_reports_failure(taxonomy, tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(taxonomy, "NCBI_TAXDUMP_URL", (tmp_path / "missing.tar.gz").as_uri())
     assert taxonomy.main(["download", str(tmp_path / "taxdump")]) == 1
     assert "--taxdump" in capsys.readouterr().err
+
+
+class FakeResponse(io.BytesIO):
+    def __init__(self, data, length):
+        super().__init__(data)
+        self.headers = {} if length is None else {"Content-Length": str(length)}
+
+
+@pytest.mark.parametrize("length_known", [True, False])
+def test_incomplete_download_is_reported(taxonomy, tmp_path, monkeypatch, capsys, length_known):
+    data = TAXDUMP.read_bytes()
+    timeouts = []
+
+    def urlopen(url, timeout=None):
+        timeouts.append(timeout)
+        return FakeResponse(data[: len(data) // 2], len(data) if length_known else None)
+
+    monkeypatch.setattr(taxonomy.urllib.request, "urlopen", urlopen)
+    assert taxonomy.main(["download", str(tmp_path / "taxdump")]) == 1
+    message = capsys.readouterr().err
+    assert "could not download" in message and "--taxdump" in message
+    assert ("incomplete" in message) or not length_known
+    assert timeouts and timeouts[0]
+
+
+def test_stalled_download_is_reported(taxonomy, tmp_path, monkeypatch, capsys):
+    def urlopen(url, timeout=None):
+        raise TimeoutError("timed out")
+
+    monkeypatch.setattr(taxonomy.urllib.request, "urlopen", urlopen)
+    assert taxonomy.main(["download", str(tmp_path / "taxdump")]) == 1
+    assert "timed out" in capsys.readouterr().err
 
 
 def test_converter_places_merged_taxid_on_current_node(converter, merged_taxonomy, tmp_path):

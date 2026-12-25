@@ -14,6 +14,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Without `--taxdump`, the current NCBI taxdump is downloaded once per run by `PREPARE_TAXDUMP`, instead of once
   per conversion, and only if an NCBI profile lacks the `id_lineage` or `rank_lineage` column. The recorded
   taxonomy version is now the md5 of `nodes.dmp`, for archives and downloads alike.
+- When a taxdump is available, `taxpasta_to_bioboxes.py` also uses it for NCBI profiles with lineage columns, so
+  that merged IDs are translated as in the other profiles. The lineage columns are used for IDs absent from the
+  taxdump, with a warning. GTDB profiles and runs without a taxdump are unchanged.
+- `fix_gold_standard.py` writes a blank line between the sample blocks of a multi-sample file, no longer after the last.
 
 ### Fixed
 

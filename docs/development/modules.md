@@ -253,7 +253,8 @@ path "versions.yml"                , emit: versions
 
 **Key features**:
 
-1. **Taxonomy lookup**: taxpasta lineage columns or the NCBI taxdump via taxopy (`bin/taxbencher_taxonomy.py`);
+1. **Taxonomy lookup**: the NCBI taxdump via taxopy (`bin/taxbencher_taxonomy.py`), or taxpasta lineage columns for GTDB,
+   without a taxdump and for IDs absent from it;
    merged taxonomy IDs are translated to their current ID
 2. **Percentage calculation**: Converts counts to percentages
 3. **Lineage paths**: Generates TAXPATH (IDs) and TAXPATHSN (names)

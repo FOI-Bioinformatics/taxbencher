@@ -27,8 +27,8 @@ taxonomy_id    count
 ## Features
 
 - Converts read counts to percentages
-- Retrieves taxonomic lineages from taxpasta lineage columns or, otherwise, from an NCBI taxdump via taxopy
-  (merged taxonomy IDs are translated to their current ID)
+- Retrieves taxonomic lineages from an NCBI taxdump via taxopy (merged taxonomy IDs are translated to their
+  current ID), or from taxpasta lineage columns for GTDB, without a taxdump and for IDs absent from the taxdump
 - Supports custom taxonomic ranks and database identifiers
 - Reports unknown taxonomy IDs and fails instead of writing an empty profile
 - Includes both full taxonomy paths (IDs) and scientific names
@@ -43,8 +43,8 @@ ch_taxpasta = Channel.of([
     file('sample1_taxpasta.tsv')
 ])
 
-// taxdump directory (nodes.dmp, names.dmp, merged.dmp) from PREPARE_TAXDUMP, or [] for profiles
-// that carry taxpasta lineage columns
+// taxdump directory (nodes.dmp, names.dmp, merged.dmp) from PREPARE_TAXDUMP, or [] to use
+// the taxpasta lineage columns of the profiles
 PREPARE_TAXDUMP(file('taxdump.tar.gz'))
 TAXPASTA_TO_BIOBOXES(ch_taxpasta, PREPARE_TAXDUMP.out.taxdump)
 ```

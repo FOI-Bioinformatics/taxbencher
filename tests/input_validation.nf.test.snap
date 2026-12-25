@@ -42,6 +42,86 @@
             "nextflow": "26.10.8"
         }
     },
+    "prepares one taxdump for a mixture of profiles with and without lineage columns": {
+        "content": [
+            {
+                "BENCHMARK_SUMMARY": {
+                    "pandas": "3.1.0",
+                    "python": "3.11.18",
+                    "summarise_benchmark": "1.1.0"
+                },
+                "COMPARATIVE_ANALYSIS": {
+                    "comparative_analysis": "2.1.0",
+                    "python": "3.11.18"
+                },
+                "OPAL_PER_SAMPLE": {
+                    "opal": "1.0.13"
+                },
+                "PREPARE_TAXDUMP": {
+                    "python": "3.12.3",
+                    "taxdump (NCBI download) nodes.dmp md5": "d41d8cd98f00b204e9800998ecf8427e"
+                },
+                "TAXPASTA_TO_BIOBOXES": {
+                    "pandas": "2.2.2",
+                    "python": "3.12.3",
+                    "taxopy": "0.12.0",
+                    "taxpasta_to_bioboxes": "2.1.0"
+                },
+                "VALIDATE_GOLD_STANDARD": {
+                    "python": "3.11.10",
+                    "validate_bioboxes": "2.0.0"
+                },
+                "Workflow": {
+                    "FOI-Bioinformatics/taxbencher": "v1.6.0dev"
+                }
+            }
+        ],
+        "timestamp": "2026-12-25T09:35:17.725628",
+        "meta": {
+            "nf-test": "0.9.5",
+            "nextflow": "26.10.8"
+        }
+    },
+    "prepares a taxdump for a profile with id_lineage but without rank_lineage": {
+        "content": [
+            {
+                "BENCHMARK_SUMMARY": {
+                    "pandas": "3.1.0",
+                    "python": "3.11.18",
+                    "summarise_benchmark": "1.1.0"
+                },
+                "COMPARATIVE_ANALYSIS": {
+                    "comparative_analysis": "2.1.0",
+                    "python": "3.11.18"
+                },
+                "OPAL_PER_SAMPLE": {
+                    "opal": "1.0.13"
+                },
+                "PREPARE_TAXDUMP": {
+                    "python": "3.12.3",
+                    "taxdump (NCBI download) nodes.dmp md5": "d41d8cd98f00b204e9800998ecf8427e"
+                },
+                "TAXPASTA_TO_BIOBOXES": {
+                    "pandas": "2.2.2",
+                    "python": "3.12.3",
+                    "taxopy": "0.12.0",
+                    "taxpasta_to_bioboxes": "2.1.0"
+                },
+                "VALIDATE_GOLD_STANDARD": {
+                    "python": "3.11.10",
+                    "validate_bioboxes": "2.0.0"
+                },
+                "Workflow": {
+                    "FOI-Bioinformatics/taxbencher": "v1.6.0dev"
+                }
+            }
+        ],
+        "timestamp": "2026-12-25T09:34:48.628235",
+        "meta": {
+            "nf-test": "0.9.5",
+            "nextflow": "26.10.8"
+        }
+    },
     "prepares one taxdump for all profiles without lineage columns": {
         "content": [
             {

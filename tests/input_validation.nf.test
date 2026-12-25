@@ -123,4 +123,48 @@ nextflow_pipeline {
             )
         }
     }
+
+    test("prepares a taxdump for a profile with id_lineage but without rank_lineage") {
+
+        when {
+            params {
+                outdir        = "$outputDir"
+                input         = "$projectDir/assets/test_data/samplesheet_lineage_no_rank.csv"
+                gold_standard = "$projectDir/assets/test_data/gold_standard_lineage.bioboxes"
+                taxdump       = null
+            }
+        }
+
+        then {
+            def count = { name -> workflow.trace.succeeded().count { task -> task.name.contains(name) } }
+            assertAll(
+                { assert workflow.success },
+                { assert count('PREPARE_TAXDUMP') == 1 },
+                { assert count('TAXPASTA_TO_BIOBOXES') == 1 },
+                { assert snapshot(removeNextflowVersion("$outputDir/pipeline_info/taxbencher_software_mqc_versions.yml")).match() }
+            )
+        }
+    }
+
+    test("prepares one taxdump for a mixture of profiles with and without lineage columns") {
+
+        when {
+            params {
+                outdir        = "$outputDir"
+                input         = "$projectDir/assets/test_data/samplesheet_lineage_mixed.csv"
+                gold_standard = "$projectDir/assets/test_data/gold_standard_lineage.bioboxes"
+                taxdump       = null
+            }
+        }
+
+        then {
+            def count = { name -> workflow.trace.succeeded().count { task -> task.name.contains(name) } }
+            assertAll(
+                { assert workflow.success },
+                { assert count('PREPARE_TAXDUMP') == 1 },
+                { assert count('TAXPASTA_TO_BIOBOXES') == 3 },
+                { assert snapshot(removeNextflowVersion("$outputDir/pipeline_info/taxbencher_software_mqc_versions.yml")).match() }
+            )
+        }
+    }
 }

@@ -55,7 +55,7 @@ process TAXPASTA_TO_BIOBOXES {
         exit 1
     fi
 
-    echo "[TAXPASTA_TO_BIOBOXES] ${meta.id}: classifier=${meta.classifier ?: 'n/a'} abundance_mode=${abundance_mode} taxonomy=${taxdump_dir ?: 'lineage columns (or download of the current NCBI taxdump)'}" >&2
+    echo "[TAXPASTA_TO_BIOBOXES] ${meta.id}: classifier=${meta.classifier ?: 'n/a'} abundance_mode=${abundance_mode} taxonomy=${taxdump_dir && taxonomy_db == 'NCBI' ? taxdump_dir : 'lineage columns (or download of the current NCBI taxdump)'}" >&2
 
     # Run conversion with error handling
     if ! taxpasta_to_bioboxes.py \\

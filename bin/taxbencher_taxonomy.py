@@ -23,6 +23,7 @@ Command line (used by the PREPARE_TAXDUMP module)::
 """
 
 import argparse
+import http.client
 import logging
 import shutil
 import sys
@@ -30,12 +31,14 @@ import tarfile
 import tempfile
 import urllib.request
 import zipfile
+import zlib
 from pathlib import Path
 from typing import Dict, List, Optional, Sequence, Tuple, Union
 
 __version__ = "1.0.0"
 
 NCBI_TAXDUMP_URL = "https://ftp.ncbi.nlm.nih.gov/pub/taxonomy/taxdump.tar.gz"
+DOWNLOAD_TIMEOUT = 60  # seconds without data
 
 REQUIRED_DMP = ("nodes.dmp", "names.dmp")
 OPTIONAL_DMP = ("merged.dmp",)
@@ -151,13 +154,18 @@ def download_taxdump(dest: PathLike) -> Path:
         archive = Path(tmp) / "taxdump.tar.gz"
         logging.info(f"Downloading {NCBI_TAXDUMP_URL}")
         try:
-            # urlretrieve raises an error when the transfer ends early
-            urllib.request.urlretrieve(NCBI_TAXDUMP_URL, archive)
-        except OSError as exc:
+            with urllib.request.urlopen(NCBI_TAXDUMP_URL, timeout=DOWNLOAD_TIMEOUT) as response, \
+                    open(archive, "wb") as out:
+                shutil.copyfileobj(response, out)
+                expected = response.headers.get("Content-Length")
+                received = out.tell()
+            if expected is not None and received != int(expected):
+                raise ValueError(f"incomplete transfer: {received} of {expected} bytes")
+            return extract_taxdump(archive, dest)
+        except (OSError, ValueError, EOFError, http.client.HTTPException, tarfile.TarError, zlib.error) as exc:
             raise RuntimeError(
                 f"could not download {NCBI_TAXDUMP_URL} ({exc}); download it separately and pass it with --taxdump"
             ) from exc
-        return extract_taxdump(archive, dest)
 
 
 def taxdump_dir(taxdump: PathLike, workdir: Optional[PathLike] = None) -> Path:

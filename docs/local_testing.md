@@ -90,8 +90,8 @@ This needs network access and makes lineages depend on the download date.
 **Solution**: Pass a pinned archive with `--taxdump taxdump.tar.gz`; the pipeline extracts it once
 (`PREPARE_TAXDUMP`) and shares it between the gold standard check and all conversions, which read it with taxopy. The test profiles use the
 reduced archive in `assets/test_data/taxonomy/`. Alternatively run `taxpasta standardise` with
-`--taxonomy <dir> --add-id-lineage --add-rank-lineage --add-lineage`; profiles with lineage columns are
-converted without taxonomy lookups.
+`--taxonomy <dir> --add-id-lineage --add-rank-lineage --add-lineage`; if all profiles have
+lineage columns and no taxdump is given, they are converted without taxonomy lookups.
 
 ## Testing Components
 

@@ -25,12 +25,23 @@ include { taxpastaProfilers      } from '../subworkflows/local/utils_nfcore_taxb
 */
 
 //
-// Column names in the header row of a .tsv/.txt file, or null if the header is not read:
-// remote files are not opened, and a local file may be empty or unreadable.
+// Inspect an input file once and return
+//   standardised: whether it already is a taxpasta standardised profile. A .tsv/.txt file whose
+//                 header row contains the 'taxonomy_id' and 'count' columns is considered
+//                 standardised; anything else is sent through taxpasta (DIAMOND and MEGAN6 raw
+//                 outputs are also tab separated text files, so the extension alone is not enough).
+//   lineage:      whether it has both lineage columns that bin/taxpasta_to_bioboxes.py needs to
+//                 work without a taxdump (LineageColumnResolver.available).
+// The header of remote files is not read: they are judged by extension only and count as lacking
+// lineage columns. The same applies to local files whose header cannot be read.
 //
-def profileColumns(input_file) {
+def inspectProfile(input_file) {
+    def name = input_file.name.toLowerCase()
+    if (!(name.endsWith('.tsv') || name.endsWith('.txt'))) {
+        return [standardised: false, lineage: false]
+    }
     if (input_file.toString() ==~ /^[a-zA-Z][a-zA-Z0-9+.-]*:\/\/.*/ ) {
-        return null
+        return [standardised: true, lineage: false]
     }
     def header = null
     try {
@@ -38,40 +49,13 @@ def profileColumns(input_file) {
     } catch (Exception e) {
         log.warn "[TAXBENCHER] Could not read header of ${input_file}: ${e.message}; assuming taxpasta format"
     }
-    return header == null ? null : header.split('\t').toList()
-}
-
-//
-// Decide whether an input file is already a taxpasta standardised profile.
-// A .tsv/.txt file whose header row contains the 'taxonomy_id' and 'count' columns is
-// considered standardised; anything else is sent through taxpasta (DIAMOND and MEGAN6
-// raw outputs are also tab separated text files, so the extension alone is not enough).
-// Remote files are judged by extension only.
-//
-def isStandardisedProfile(input_file) {
-    def name = input_file.name.toLowerCase()
-    if (!(name.endsWith('.tsv') || name.endsWith('.txt'))) {
-        return false
+    if (header == null) {
+        return [standardised: true, lineage: false]
     }
-    def columns = profileColumns(input_file)?.collect { column -> column.trim().toLowerCase() }
-    return columns == null || (columns.contains('taxonomy_id') && columns.contains('count'))
-}
-
-//
-// Decide whether the conversion of an input file looks up lineages in an NCBI taxdump.
-// GTDB profiles never do. NCBI profiles do unless they carry both lineage columns that
-// bin/taxpasta_to_bioboxes.py requires (LineageColumnResolver.available); raw profiler
-// output never has them, and a header that is not read counts as lacking them.
-//
-def needsTaxdump(meta, input_file) {
-    if (meta.taxonomy_db == 'GTDB') {
-        return false
-    }
-    if (!isStandardisedProfile(input_file)) {
-        return true
-    }
-    def columns = profileColumns(input_file) ?: []
-    return !columns.containsAll(['id_lineage', 'rank_lineage'])
+    def columns = header.split('\t').toList()
+    def names = columns.collect { column -> column.trim().toLowerCase() }
+    def standardised = names.containsAll(['taxonomy_id', 'count'])
+    return [standardised: standardised, lineage: standardised && columns.containsAll(['id_lineage', 'rank_lineage'])]
 }
 
 /*
@@ -96,13 +80,21 @@ workflow TAXBENCHER {
     def ch_versions = channel.empty()
     def ch_multiqc_files = channel.empty()
 
+    // The header of every input file is read once, for the two decisions below
+    def ch_inspected = ch_input.map { meta, input_file -> [meta, input_file, inspectProfile(input_file)] }
+
     //
     // MODULE: Prepare one NCBI taxdump for the gold standard check and the lineage lookups of every
-    // conversion: the --taxdump archive if given, otherwise a download ([]) if any profile needs it.
+    // conversion: the --taxdump archive if given, otherwise a download ([]) if any NCBI profile lacks
+    // lineage columns. GTDB profiles never use it.
     // The result is a value channel holding the directory, or [] when no taxdump was prepared.
     //
     def ch_taxdump_request = ch_taxdump
-        .concat(ch_input.filter { meta, input_file -> needsTaxdump(meta, input_file) }.map { _meta, _file -> [] })
+        .concat(
+            ch_inspected
+                .filter { meta, _file, profile -> meta.taxonomy_db != 'GTDB' && !profile.lineage }
+                .map { _meta, _file, _profile -> [] }
+        )
         .take(1)
     PREPARE_TAXDUMP(ch_taxdump_request)
     def ch_taxonomy = PREPARE_TAXDUMP.out.taxdump.toList().map { dirs -> dirs ? dirs[0] : [] }
@@ -119,9 +111,9 @@ workflow TAXBENCHER {
     //
     // BRANCH: Separate inputs that need standardisation from those that don't
     //
-    def ch_branched = ch_input
-        .branch { meta, input_file ->
-            standardised: isStandardisedProfile(input_file)
+    def ch_branched = ch_inspected
+        .branch { meta, input_file, profile ->
+            standardised: profile.standardised
                 return [meta, input_file]
             needs_standardisation: true
                 return [meta, input_file]

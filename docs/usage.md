@@ -194,8 +194,12 @@ Profiles that already carry taxpasta lineage columns (`taxpasta standardise --ta
 --add-id-lineage --add-rank-lineage --add-lineage`) need no taxonomy database; this is also the only
 supported route for `taxonomy_db: GTDB`. Both `id_lineage` and `rank_lineage` are required. If all profiles
 have them and `--taxdump` is not set, nothing is downloaded and the taxonomy IDs of the gold standard are not
-checked. The header of remote files is not read, so remote NCBI profiles always lead to a download. Taxonomy
-IDs in lineage columns are used as they are: merged IDs are not translated there.
+checked. The header of remote files is not read, so remote NCBI profiles always lead to a download.
+
+When a taxdump is available (given or downloaded), it is also used for NCBI profiles with lineage columns, so
+that all profiles and the gold standard refer to the same taxonomy. The lineage columns are then only used for
+taxonomy IDs that are not in the taxdump, and a warning lists these. Without a taxdump, the IDs in lineage columns
+are used as they are: merged IDs are not translated.
 
 ### Abundance semantics
 

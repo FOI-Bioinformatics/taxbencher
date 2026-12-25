@@ -2,9 +2,11 @@
 
 import argparse
 
+import shutil
+
 import pytest
 
-from conftest import rank_sums, read_profile
+from conftest import OUTDATED_ECOLI, rank_sums, read_profile
 
 
 def convert(converter, tmp_path, src, **kwargs):
@@ -184,3 +186,77 @@ def test_multi_sample_long_table_is_rejected(converter, taxonomy_dir, tmp_path):
     src = write_counts(tmp_path / "in.tsv", [(562, 10, "a"), (263, 5, "b")], extra_header="\tsample")
     with pytest.raises(SystemExit):
         convert(converter, tmp_path, src, taxdump=taxonomy_dir)
+
+
+# --------------------------------------------------------------------------- lineage columns and a taxdump
+RANK_LINEAGE = "superkingdom;phylum;class;order;family;genus;species"
+
+
+def lineage_profile(path, *entries, ranks=RANK_LINEAGE):
+    """Profile with lineage columns; entries are (taxid, count, id_lineage)."""
+    path.write_text("taxonomy_id\tcount\tid_lineage\trank_lineage\n" +
+                    "".join(f"{taxid}\t{count}\t{ids}\t{ranks}\n" for taxid, count, ids in entries))
+    return path
+
+
+def species_rows(path):
+    return {r["TAXID"]: r["TAXPATH"] for r in read_profile(path)[1] if r["RANK"] == "species"}
+
+
+OUTDATED_LINEAGE = f"2;1224;1236;91347;543;561;{OUTDATED_ECOLI}"
+ABSENT = 88888888
+
+
+def test_taxdump_takes_precedence_over_lineage_columns(converter, merged_taxonomy, tmp_path):
+    src = lineage_profile(tmp_path / "in.tsv", (OUTDATED_ECOLI, 10, OUTDATED_LINEAGE))
+    _, out = convert(converter, tmp_path, src, taxdump=merged_taxonomy)
+    assert species_rows(out) == {"562": "2|1224|1236|91347|543|561|562"}
+
+
+def test_id_absent_from_taxdump_keeps_its_column_lineage(converter, merged_taxonomy, tmp_path, caplog):
+    # its genus is an outdated ID in this example, which is translated
+    src = lineage_profile(tmp_path / "in.tsv", (562, 10, "2;1224;1236;91347;543;561;562"),
+                          (ABSENT, 10, f"2;1224;1236;91347;543;{OUTDATED_ECOLI};{ABSENT}"))
+    with caplog.at_level("WARNING"):
+        _, out = convert(converter, tmp_path, src, taxdump=merged_taxonomy)
+    assert species_rows(out) == {"562": "2|1224|1236|91347|543|561|562",
+                                 str(ABSENT): f"2|1224|1236|91347|543|562|{ABSENT}"}
+    messages = [r.getMessage() for r in caplog.records if str(ABSENT) in r.getMessage()]
+    assert len(messages) == 1 and messages[0].startswith("1 taxonomy IDs not found in the taxdump") and "lineage columns" in messages[0]
+
+
+@pytest.mark.parametrize("options", [{}, {"use_taxonomy": False}])
+def test_lineage_columns_are_used_as_they_are_without_a_taxdump(converter, merged_taxonomy, tmp_path, options):
+    if options:
+        options = {**options, "taxdump": merged_taxonomy}  # --no-taxonomy disables the lookups
+    src = lineage_profile(tmp_path / "in.tsv", (OUTDATED_ECOLI, 10, OUTDATED_LINEAGE))
+    _, out = convert(converter, tmp_path, src, **options)
+    assert species_rows(out) == {str(OUTDATED_ECOLI): OUTDATED_LINEAGE.replace(";", "|")}
+
+
+def test_gtdb_profiles_ignore_an_ncbi_taxdump(converter, merged_taxonomy, tmp_path):
+    src = lineage_profile(tmp_path / "in.tsv", (OUTDATED_ECOLI, 10, OUTDATED_LINEAGE))
+    _, out = convert(converter, tmp_path, src, taxdump=merged_taxonomy, taxonomy_db="GTDB")
+    assert species_rows(out) == {str(OUTDATED_ECOLI): OUTDATED_LINEAGE.replace(";", "|")}
+
+
+def test_converted_profile_matches_the_repaired_gold_standard(converter, fixer, validator, merged_taxonomy, tmp_path):
+    src = lineage_profile(tmp_path / "in.tsv", (OUTDATED_ECOLI, 10, OUTDATED_LINEAGE))
+    gold = tmp_path / "gold.tsv"
+    gold.write_text(f"@SampleID:s\n@@TAXID\tRANK\tPERCENTAGE\n{OUTDATED_ECOLI}\tspecies\t100\n")
+    fixed = tmp_path / "gold_fixed.bioboxes"
+    fixer.fix_gold_standard(gold, fixed, None, fixer.DEFAULT_RANKS, merged_taxonomy, True, False, "NCBI", "0.9.1")
+    ok, errors, _, _ = validator.validate_bioboxes(fixed, taxdump=merged_taxonomy)
+    assert ok, errors
+    _, out = convert(converter, tmp_path, src, taxdump=merged_taxonomy)
+    keys = [{(r["TAXID"], r["RANK"], r["TAXPATH"]) for r in read_profile(path)[1]} for path in (out, fixed)]
+    assert keys[0] == keys[1]
+
+
+def test_clade_mode_sums_strain_ids_that_translate_to_the_same_taxon(converter, taxonomy_dir, tmp_path):
+    directory = tmp_path / "taxdump"
+    shutil.copytree(taxonomy_dir, directory)
+    (directory / "merged.dmp").write_text("99999264\t|\t264\t|\n")
+    src = write_counts(tmp_path / "in.tsv", [(2, 100), (263, 100), (264, 60), (99999264, 40)])
+    _, out = convert(converter, tmp_path, src, taxdump=directory, abundance_mode="clade")
+    assert rank_sums(read_profile(out)[1])["strain"] == pytest.approx(100.0)
