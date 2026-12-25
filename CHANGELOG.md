@@ -29,6 +29,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `sample_id`, `label`, `classifier` and `variant` values may not start with `-`, which a task script could read as
   a command line option.
 - `bin/regenerate_test_fixtures.sh` stops before changing any fixture when `opal.py` is not available.
+- The comparison report and the documentation state that the per-taxon table does not depend on the `--opal_*`
+  settings.
 - `fix_gold_standard.py` writes a blank line between the sample blocks of a multi-sample file, no longer after the last.
 
 ### Fixed
@@ -46,6 +48,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   predictions scored zero. `VALIDATE_GOLD_STANDARD` now checks the gold standard against the taxdump used for the
   predictions (`validate_bioboxes.py --taxdump`): merged IDs are an error that names the current ID and a repair
   command, unknown IDs are a warning.
+- Gold standards in the layout distributed with CAMI were rejected. `validate_bioboxes.py` now accepts strain
+  identifiers of the form `N.M` (only at strain rank), rows that lack a column not read by OPAL (e.g.
+  `_CAMI_GENOMEID`), files without `@TaxonomyID` (read as NCBI, with a warning), and a `TAXPATHSN` with a different
+  number of elements than `TAXPATH` (with a warning).
+- `comparative_analysis.py` and `fix_gold_standard.py` dropped such rows. The profile format is now read by one
+  module, `bin/cami_profile.py`. `fix_gold_standard.py` leaves strain rows with `N.M` identifiers unchanged and
+  counts them once in the higher ranks that it fills.
+- `validate_bioboxes.py` accepted some files that OPAL 1.0.13 cannot evaluate, which are now errors: only zero
+  abundances, entries only at strain rank, a two-element `TAXPATH` with an empty first element, and whitespace or
+  lower case in required column names or whitespace around header keys, taxonomy IDs and ranks.
+- The per-taxon table (`*_diff_taxa.tsv`) listed correct predictions as false positives at ranks for which the gold
+  standard has no entries. These ranks are now left out, as in OPAL, and named in the log.
 
 ## v1.5.0 - 2026-11-08
 

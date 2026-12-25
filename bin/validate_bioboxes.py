@@ -3,13 +3,17 @@
 Validate CAMI profiling (Bioboxes) format files as consumed by OPAL.
 
 Checks performed per sample block:
-  * required headers (@SampleID, @Version, @Ranks, @TaxonomyID)
-  * column header (@@) with TAXID, RANK, TAXPATH, PERCENTAGE (TAXPATHSN optional)
+  * required headers (@SampleID, @Version, @Ranks); a missing @TaxonomyID is a warning and
+    read as NCBI, because OPAL does not use it and CAMI gold standards lack it
+  * column header (@@) with TAXID, RANK, TAXPATH, PERCENTAGE (TAXPATHSN optional);
+    fields of further columns, such as _CAMI_GENOMEID, may be missing from a row
   * ranks restricted to the OPAL-supported CAMI ranks
   * TAXID / PERCENTAGE value types and ranges
   * TAXPATH structure (pipe separated integers, empty fields allowed for
     missing ranks, last element equals TAXID) and TAXPATHSN length
+  * CAMI strain identifiers N.M (e.g. 1121391.1) only at strain rank
   * duplicated TAXIDs within a sample
+  * content that is well formed but stops OPAL 1.0.13
   * abundance sums *per rank* (CAMI semantics: each rank sums to <= 100 %)
 
 With --taxdump DIR, the taxonomy IDs of NCBI gold standards (TAXID and TAXPATH) are
@@ -36,68 +40,26 @@ from collections import defaultdict
 from pathlib import Path
 from typing import Dict, List, Optional, Set, Tuple
 
+# the shared reader lives next to this script in bin/
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from cami_profile import REQUIRED_COLUMNS, ProfileBlock, is_strain_id, read_blocks  # noqa: E402
+
 OPAL_RANKS = ["superkingdom", "phylum", "class", "order", "family", "genus", "species", "strain"]
-REQUIRED_HEADERS = ["SampleID", "Version", "Ranks", "TaxonomyID"]
-REQUIRED_COLUMNS = ["TAXID", "RANK", "TAXPATH", "PERCENTAGE"]
+REQUIRED_HEADERS = ["SampleID", "Version", "Ranks"]
 RANK_SUM_TOLERANCE = 1.0  # percent
 
 
-def split_samples(lines: List[str]) -> List[Tuple[Dict[str, str], List[str], List[Tuple[int, str]], List[str]]]:
-    """
-    Split the file into sample blocks.
-
-    Returns a list of (headers, columns, data_lines[(lineno, line)], block_errors).
-    A new block starts when an '@' header line follows data lines.
-    """
-    blocks = []
-    headers: Dict[str, str] = {}
-    columns: List[str] = []
-    data: List[Tuple[int, str]] = []
-    block_errors: List[str] = []
-    reading_data = False
-    after_columns = False
-    canonical = {"SAMPLEID": "SampleID", "VERSION": "Version", "RANKS": "Ranks", "TAXONOMYID": "TaxonomyID"}
-
-    def flush():
-        if headers or columns or data:
-            blocks.append((headers, columns, data, block_errors))
-
-    for lineno, raw in enumerate(lines, 1):
-        line = raw.rstrip("\n").rstrip("\r")
-        if not line.strip() or line.startswith("#"):
-            continue
-        if line.startswith("@@"):
-            columns = [c.strip() for c in line[2:].split("\t")]
-            reading_data = False
-            after_columns = True
-            continue
-        if line.startswith("@"):
-            if reading_data:
-                flush()
-                headers, columns, data, block_errors = {}, [], [], []
-                reading_data = False
-                after_columns = False
-            elif after_columns:
-                # OPAL requires the @@ column line to be the last header line of a block
-                block_errors.append(
-                    f"Line {lineno}: header line after the @@ column header (OPAL rejects this): {line}"
-                )
-            match = re.match(r"@([^:]+):(.*)$", line)
-            if match:
-                key = match.group(1).strip()
-                headers[canonical.get(key.upper(), key)] = match.group(2).strip()
-            else:
-                block_errors.append(f"Line {lineno}: Invalid header format: {line}")
-            continue
-        reading_data = True
-        data.append((lineno, line))
-    flush()
-    return blocks
+def uses_ncbi(block: ProfileBlock) -> bool:
+    """True for @TaxonomyID values starting with NCBI and for files without this header."""
+    return (block.headers.get("TaxonomyID") or "NCBI").upper().startswith("NCBI")
 
 
-def validate_block(headers, columns, data, errors: List[str], warnings: List[str], stats: Dict) -> None:
+def validate_block(block: ProfileBlock, errors: List[str], warnings: List[str], stats: Dict) -> None:
+    headers, columns = block.headers, block.columns
+    ncbi = uses_ncbi(block)
     sample = headers.get("SampleID", "<unknown>")
     prefix = f"[{sample}] "
+    errors.extend(prefix + error for error in block.errors)
 
     for header in REQUIRED_HEADERS:
         if header not in headers:
@@ -118,7 +80,9 @@ def validate_block(headers, columns, data, errors: List[str], warnings: List[str
             )
 
     tax_db = headers.get("TaxonomyID")
-    if tax_db and tax_db not in ("NCBI", "GTDB"):
+    if not tax_db:
+        warnings.append(f"{prefix}No @TaxonomyID header; the taxonomy IDs are taken as NCBI IDs")
+    elif tax_db not in ("NCBI", "GTDB"):
         warnings.append(f"{prefix}Unusual @TaxonomyID: {tax_db} (expected NCBI or GTDB)")
 
     if not columns:
@@ -131,10 +95,11 @@ def validate_block(headers, columns, data, errors: List[str], warnings: List[str
     if "TAXPATHSN" not in columns:
         warnings.append(f"{prefix}No TAXPATHSN column (optional, but recommended)")
 
-    idx = {name: columns.index(name) for name in columns}
-    ncol = len(columns)
+    duplicate_columns = sorted({c for c in columns if columns.count(c) > 1})
+    if duplicate_columns:
+        warnings.append(f"{prefix}Duplicate columns, of which OPAL uses the last: {', '.join(duplicate_columns)}")
 
-    if not data:
+    if not block.rows:
         errors.append(f"{prefix}No data rows found")
         return
 
@@ -143,28 +108,27 @@ def validate_block(headers, columns, data, errors: List[str], warnings: List[str
     seen_taxids: Dict[str, int] = defaultdict(int)
     unsupported_ranks = set()
     not_in_header_ranks = set()
+    name_mismatches: List[int] = []
 
-    for lineno, line in data:
-        fields = line.split("\t")
-        if len(fields) != ncol:
-            errors.append(f"{prefix}Line {lineno}: expected {ncol} columns, got {len(fields)}")
-            if len(fields) < ncol:
-                continue
-        taxid = fields[idx["TAXID"]].strip()
-        rank = fields[idx["RANK"]].strip()
-        taxpath = fields[idx["TAXPATH"]].strip()
-        taxpathsn = fields[idx["TAXPATHSN"]].strip() if "TAXPATHSN" in idx else None
-        percentage = fields[idx["PERCENTAGE"]].strip()
+    for lineno, row in zip(block.line_numbers, block.rows):
+        if any(name not in row for name in REQUIRED_COLUMNS):
+            continue  # reported by the reader
+        padded = [name for name in ("TAXID", "RANK", "TAXPATH") if row[name] != row[name].strip()]
+        if padded:
+            errors.append(f"{prefix}Line {lineno}: leading or trailing whitespace in {', '.join(padded)}")
+        taxid, rank, taxpath, percentage = (row[name].strip() for name in REQUIRED_COLUMNS)
+        taxpathsn = row.get("TAXPATHSN", "").strip()
 
         # TAXID
-        try:
-            taxid_int = int(taxid)
-            if taxid_int <= 0:
+        strain_id = is_strain_id(taxid) and rank == "strain"
+        if re.fullmatch(r"-?[0-9]+", taxid):
+            if int(taxid) <= 0:
                 errors.append(f"{prefix}Line {lineno}: TAXID must be positive: {taxid}")
-        except ValueError:
+        elif ncbi and is_strain_id(taxid) and not strain_id:
+            errors.append(f"{prefix}Line {lineno}: identifiers of the form N.M are only allowed at strain rank: {taxid}")
+        elif ncbi and not strain_id:
             # GTDB and other databases may use string identifiers
-            if headers.get("TaxonomyID", "NCBI") == "NCBI":
-                errors.append(f"{prefix}Line {lineno}: TAXID is not an integer: {taxid}")
+            errors.append(f"{prefix}Line {lineno}: TAXID is not an integer: {taxid}")
         seen_taxids[taxid] += 1
 
         # RANK
@@ -178,13 +142,19 @@ def validate_block(headers, columns, data, errors: List[str], warnings: List[str
             errors.append(f"{prefix}Line {lineno}: empty TAXPATH")
         else:
             parts = taxpath.split("|")
-            if headers.get("TaxonomyID", "NCBI") == "NCBI":
-                bad = [p for p in parts if p and not p.isdigit()]
+            if ncbi:
+                # The TAXID itself is checked above; a strain identifier N.M can only be the last element
+                bad = [p for p in (parts[:-1] if strain_id else parts) if p and not re.fullmatch(r"[0-9]+", p)]
                 if bad:
                     errors.append(f"{prefix}Line {lineno}: TAXPATH contains non-integer element(s): {bad[:3]}")
             if parts[-1] != taxid:
                 errors.append(
                     f"{prefix}Line {lineno}: last TAXPATH element ({parts[-1] or '<empty>'}) does not match TAXID ({taxid})"
+                )
+            if len(parts) == 2 and parts[0] in ("", parts[1]):
+                errors.append(
+                    f"{prefix}Line {lineno}: TAXPATH {taxpath} has two elements and an empty first element or a "
+                    f"repeated ID, which OPAL cannot read"
                 )
             if header_ranks and rank in header_ranks and len(parts) != header_ranks.index(rank) + 1:
                 # Full NCBI lineages are tolerated by OPAL but are not CAMI conformant
@@ -192,12 +162,8 @@ def validate_block(headers, columns, data, errors: List[str], warnings: List[str
                     f"{prefix}Line {lineno}: TAXPATH has {len(parts)} elements but rank '{rank}' is position "
                     f"{header_ranks.index(rank) + 1} in @Ranks (CAMI expects one element per rank)"
                 )
-            if taxpathsn is not None and taxpathsn:
-                name_parts = taxpathsn.split("|")
-                if len(name_parts) != len(parts):
-                    errors.append(
-                        f"{prefix}Line {lineno}: TAXPATHSN has {len(name_parts)} elements but TAXPATH has {len(parts)}"
-                    )
+            if taxpathsn and len(taxpathsn.split("|")) != len(parts):
+                name_mismatches.append(lineno)
 
         # PERCENTAGE
         try:
@@ -214,6 +180,12 @@ def validate_block(headers, columns, data, errors: List[str], warnings: List[str
         except ValueError:
             errors.append(f"{prefix}Line {lineno}: PERCENTAGE is not a number: {percentage}")
 
+    if name_mismatches:
+        # OPAL uses TAXPATHSN for labels only; strain rows of CAMI II omit the strain name
+        warnings.append(
+            f"{prefix}{len(name_mismatches)} row(s) with a different number of elements in TAXPATHSN and TAXPATH "
+            f"(first: line {name_mismatches[0]}); taxon names may be wrong"
+        )
     if unsupported_ranks:
         errors.append(
             f"{prefix}Data contains ranks unsupported by OPAL: {sorted(unsupported_ranks)}. "
@@ -227,6 +199,15 @@ def validate_block(headers, columns, data, errors: List[str], warnings: List[str
         errors.append(
             f"{prefix}{len(duplicates)} TAXID(s) appear more than once (OPAL sums or rejects them): "
             f"{sorted(duplicates)[:10]}"
+        )
+
+    present = {rank for rank, total in rank_sums.items() if total > 0}
+    if rank_sums and not present:
+        errors.append(f"{prefix}No taxon with an abundance above zero (OPAL cannot evaluate this sample)")
+    elif present == {"strain"}:
+        errors.append(
+            f"{prefix}Entries only at strain rank: OPAL ranks classifiers from superkingdom to species and stops "
+            f"without them. Derive the higher ranks with fix_gold_standard.py --fill-higher-ranks"
         )
 
     for rank in header_ranks or sorted(rank_sums):
@@ -247,34 +228,35 @@ def validate_block(headers, columns, data, errors: List[str], warnings: List[str
 
     stats.setdefault("samples", []).append(sample)
     stats.setdefault("per_sample", {})[sample] = {
-        "data_rows": len(data),
+        "data_rows": len(block.rows),
         "ranks": {r: {"n": rank_counts[r], "sum": round(rank_sums[r], 4)} for r in rank_sums},
     }
 
 
-def ncbi_taxids(blocks) -> Set[int]:
+def ncbi_taxids(blocks: List[ProfileBlock]) -> Tuple[Set[int], Set[int]]:
     """NCBI taxonomy IDs in the TAXID and TAXPATH columns of all blocks that use the NCBI taxonomy.
 
-    Other values are left out: malformed IDs are reported by validate_block, and CAMI strain
-    identifiers of the form N.M are not NCBI taxonomy IDs.
+    The second set holds the IDs that occur only in rows with a CAMI strain identifier N.M,
+    including N. Malformed IDs are left out, because validate_block reports them.
     """
     taxids: Set[int] = set()
-    for headers, columns, data, _ in blocks:
-        if not headers.get("TaxonomyID", "NCBI").upper().startswith("NCBI"):
-            continue
-        indices = [columns.index(name) for name in ("TAXID", "TAXPATH") if name in columns]
-        for _, line in data:
-            fields = line.split("\t")
-            for index in indices:
-                if index < len(fields):
-                    parts = (part.strip() for part in fields[index].split("|"))
-                    taxids.update(int(part) for part in parts if re.fullmatch(r"[0-9]+", part))
-    return taxids - {0}
+    strain_row_taxids: Set[int] = set()
+    for block in filter(uses_ncbi, blocks):
+        for row in block.rows:
+            taxid = row.get("TAXID", "").strip()
+            if is_strain_id(taxid):
+                target, taxid = strain_row_taxids, taxid.split(".")[0]
+            else:
+                target = taxids
+            parts = [taxid] + [part.strip() for part in row.get("TAXPATH", "").split("|")]
+            target.update(int(part) for part in parts if re.fullmatch(r"[0-9]+", part))
+    return taxids - {0}, strain_row_taxids - taxids - {0}
 
 
-def check_taxids(input_file: Path, blocks, taxdump: Path, errors: List[str], warnings: List[str]) -> None:
+def check_taxids(input_file: Path, blocks: List[ProfileBlock], taxdump: Path, errors: List[str], warnings: List[str]) -> None:
     """Compare the taxonomy IDs of the file with merged.dmp and nodes.dmp of an extracted taxdump."""
-    taxids = ncbi_taxids(blocks)
+    row_taxids, strain_row_taxids = ncbi_taxids(blocks)
+    taxids = row_taxids | strain_row_taxids
     merged: Dict[int, int] = {}
     known: Set[int] = set()
     try:
@@ -294,6 +276,18 @@ def check_taxids(input_file: Path, blocks, taxdump: Path, errors: List[str], war
         errors.append(f"Cannot read the taxdump {taxdump}: {exc}")
         return
 
+    unknown = sorted(taxids - known - set(merged))
+    # fix_gold_standard.py leaves rows with N.M identifiers unchanged, so these cannot be errors
+    notes = [f"{old} -> {current}" for old, current in sorted(merged.items()) if old in strain_row_taxids]
+    notes += [f"{taxid} (not found)" for taxid in unknown if taxid in strain_row_taxids]
+    if notes:
+        warnings.insert(0, (
+            f"{len(notes)} merged or unknown taxonomy ID(s) occur only in strain rows with N.M identifiers, which "
+            f"fix_gold_standard.py leaves unchanged: {', '.join(notes)}"
+        ))
+    merged = {old: current for old, current in merged.items() if old in row_taxids}
+    unknown = [taxid for taxid in unknown if taxid in row_taxids]
+
     if merged:
         # Absolute paths, so that the command also works outside a Nextflow work directory
         source = input_file.resolve()
@@ -306,7 +300,6 @@ def check_taxids(input_file: Path, blocks, taxdump: Path, errors: List[str], war
             f"{', '.join(f'{old} -> {current}' for old, current in sorted(merged.items()))}. "
             f"Replace them by the current ID, for example with (requires taxopy): {command}"
         )
-    unknown = sorted(taxids - known - set(merged))
     if unknown:
         # First in the list, because main() prints a limited number of warnings
         warnings.insert(0, (
@@ -324,21 +317,22 @@ def validate_bioboxes(input_file: Path, expected_samples: List[str] = None,
     if not input_file.exists():
         return False, [f"File not found: {input_file}"], [], {}
     try:
-        with open(input_file, "r") as handle:
-            lines = handle.readlines()
-    except Exception as exc:
+        blocks = read_blocks(input_file)
+        with open(input_file, encoding="utf-8") as handle:
+            stats["total_lines"] = sum(1 for _ in handle)
+    except (OSError, UnicodeDecodeError) as exc:
         return False, [f"Cannot read file: {exc}"], [], {}
-    if not any(line.strip() for line in lines):
-        return False, ["File is empty"], [], {}
-
-    stats["total_lines"] = len(lines)
-    blocks = split_samples(lines)
     if not blocks:
-        return False, ["No sample blocks found"], [], stats
+        return False, ["No sample blocks found; the file is empty or has only comments"], [], stats
 
-    for headers, columns, data, block_errors in blocks:
-        errors.extend(block_errors)
-        validate_block(headers, columns, data, errors, warnings, stats)
+    with_names = False
+    for block in blocks:
+        validate_block(block, errors, warnings, stats)
+        # OPAL keeps the column positions of earlier blocks
+        if with_names and block.columns and "TAXPATHSN" not in block.columns:
+            errors.append(f"[{block.headers.get('SampleID', '<unknown>')}] TAXPATHSN column missing, although an "
+                          f"earlier sample block has one (OPAL would read another column instead)")
+        with_names = with_names or "TAXPATHSN" in block.columns
 
     samples = stats.get("samples", [])
     dup_samples = {s for s in samples if samples.count(s) > 1}

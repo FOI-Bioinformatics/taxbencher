@@ -235,6 +235,8 @@ reads appear as missing abundance.
 - `--opal_filter <percent>`: ignore the least abundant predictions summing up to this percentage within a rank (OPAL `-f`; unfiltered metrics are reported as well)
 - `--opal_ranks highest,lowest`: rank range used by OPAL for its performance rankings (default `superkingdom,species`)
 
+These options affect only the OPAL output, not the [per-taxon comparison](output.md#per-taxon-comparison-_diff_taxatsv).
+
 ### Example with params file
 
 Pipeline settings can be provided in a `yaml` or `json` file via `-params-file <file>`.

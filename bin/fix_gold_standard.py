@@ -16,6 +16,9 @@ What it does
 * Multi-sample files (several @SampleID blocks) are repaired block by block and
   written back as separate blocks.
 * Merged (outdated) taxonomy IDs are replaced by their current ID.
+* Strain rows with a CAMI identifier N.M (e.g. 1121391.1) are no NCBI taxa and are passed
+  through unchanged (rows with zero abundance and columns after PERCENTAGE are dropped, as
+  for all rows). Their abundance still counts towards higher ranks that are filled in.
 
 Usage:
     fix_gold_standard.py -i gold.bioboxes -o fixed.bioboxes -s sample_id \
@@ -27,10 +30,11 @@ import math
 import sys
 from collections import defaultdict
 from pathlib import Path
-from typing import Dict, List, Optional, Tuple
+from typing import Dict, List, NamedTuple, Optional, Tuple, Union
 
-# shared taxonomy helpers live next to this script in bin/
+# shared helpers live next to this script in bin/
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from cami_profile import is_strain_id, read_blocks  # noqa: E402
 from taxbencher_taxonomy import TaxonomyResolver, normalise_rank, select_rank_nodes  # noqa: E402
 
 DEFAULT_RANKS = ["superkingdom", "phylum", "class", "order", "family", "genus", "species", "strain"]
@@ -49,52 +53,50 @@ def load_taxonomy(taxdump: Optional[Path]) -> TaxonomyResolver:
 Row = Tuple[int, str, float]
 
 
-def parse_input(path: Path) -> List[Tuple[Dict[str, str], List[Row]]]:
-    """Return one (headers, rows) block per @SampleID, rows being (taxid, rank, percentage).
+class StrainRow(NamedTuple):
+    """Strain row with a CAMI identifier N.M, kept as text."""
+
+    taxid: str
+    taxpath: str
+    taxpathsn: str
+    percentage: str
+
+
+def parse_input(path: Path) -> List[Tuple[Dict[str, str], List[Union[Row, StrainRow]]]]:
+    """Return one (headers, rows) block per @SampleID, rows being (taxid, rank, percentage) or StrainRow.
 
     Files without @SampleID lines give a single block. Rows with a non-finite or negative
     percentage are reported and skipped.
     """
-    blocks: List[Tuple[Dict[str, str], List[Row]]] = []
-    headers: Dict[str, str] = {}
-    columns: List[str] = []
-    rows: List[Row] = []
+    blocks = []
     skipped = 0
-    with open(path) as handle:
-        for lineno, raw in enumerate(handle, 1):
-            line = raw.rstrip("\n").rstrip("\r")
-            if not line.strip() or line.startswith("#"):
-                continue
-            if line.startswith("@@"):
-                columns = [c.strip().upper() for c in line[2:].split("\t")]
-                continue
-            if line.startswith("@"):
-                key, _, value = line[1:].partition(":")
-                key = key.strip()
-                if key.upper() == "SAMPLEID" and (rows or any(k.upper() == "SAMPLEID" for k in headers)):
-                    blocks.append((headers, rows))  # a new sample block starts
-                    headers, rows, columns = {}, [], []
-                headers["SampleID" if key.upper() == "SAMPLEID" else key] = value.strip()
-                continue
-            parts = line.split("\t")
+    for block in read_blocks(path):
+        for error in block.errors:
+            print(f"Warning: {error}")
+        named = not block.columns or {"TAXID", "RANK", "PERCENTAGE"}.issubset(block.columns)
+        rows: List[Union[Row, StrainRow]] = []
+        for lineno, row in zip(block.line_numbers, block.rows):
             try:
-                if columns and {"TAXID", "RANK", "PERCENTAGE"}.issubset(columns):
-                    taxid = parts[columns.index("TAXID")]
-                    rank = parts[columns.index("RANK")]
-                    pct = parts[columns.index("PERCENTAGE")]
-                elif len(parts) >= 3:
-                    taxid, rank, pct = parts[0], parts[1], parts[-1]
+                if named:
+                    taxid, rank, pct = (row.get(name, "").strip() for name in ("TAXID", "RANK", "PERCENTAGE"))
+                elif len(row) >= 3:
+                    # column names are not usable: assume TAXID, RANK, ..., PERCENTAGE
+                    taxid, rank, *_, pct = (value.strip() for value in row.values())
                 else:
                     raise ValueError("too few columns")
                 value = float(pct)
                 if not math.isfinite(value) or value < 0:
                     raise ValueError(f"percentage {pct!r} is not a finite non-negative number")
-                rows.append((int(taxid), rank.strip(), value))
-            except (ValueError, IndexError) as exc:
-                print(f"Warning: skipping malformed line {lineno}: {line!r} ({exc})")
+                if is_strain_id(taxid):
+                    if normalise_rank(rank) != "strain":
+                        raise ValueError("identifiers of the form N.M are only allowed at strain rank")
+                    rows.append(StrainRow(taxid, row.get("TAXPATH", ""), row.get("TAXPATHSN", ""), pct))
+                else:
+                    rows.append((int(taxid), rank, value))
+            except ValueError as exc:
+                print(f"Warning: skipping malformed line {lineno}: {row} ({exc})")
                 skipped += 1
-    if rows or headers or not blocks:
-        blocks.append((headers, rows))
+        blocks.append((block.headers, rows))
     if skipped:
         print(f"Skipped {skipped} malformed lines")
     return blocks
@@ -105,6 +107,21 @@ def rank_nodes_for_taxid(taxonomy: TaxonomyResolver, taxid: int,
     """``select_rank_nodes`` for a taxonomy ID; None for unknown or deleted IDs."""
     lineage = taxonomy.resolve(taxid)
     return None if lineage is None else select_rank_nodes(lineage, ranks)
+
+
+def strain_row_nodes(taxonomy: TaxonomyResolver, row: StrainRow,
+                     ranks: List[str]) -> Dict[str, Tuple[int, str]]:
+    """Nodes above strain rank for a row with an N.M identifier; empty if none is known.
+
+    The deepest known ID of the TAXPATH is used, so that the row ends up on the same nodes as the
+    listed rows of its ancestors. N, the taxonomy ID in the identifier, is the second choice.
+    """
+    candidates = [part for part in reversed(row.taxpath.split("|")[:-1]) if part.isdecimal()]
+    for candidate in candidates + [row.taxid.split(".")[0]]:
+        selected = rank_nodes_for_taxid(taxonomy, int(candidate), ranks)
+        if selected:
+            return {rank: node for rank, node in selected.items() if rank != "strain"}
+    return {}
 
 
 def build_paths(selected: Dict[str, Tuple[int, str]], rank: str, ranks: List[str]) -> Tuple[str, str]:
@@ -146,8 +163,8 @@ def fix_gold_standard(input_file: Path, output_file: Path, sample_id: Optional[s
             handle.write(f"@Ranks:{'|'.join(ranks)}\n")
             handle.write(f"@TaxonomyID:{taxonomy_db}\n")
             handle.write("@@TAXID\tRANK\tTAXPATH\tTAXPATHSN\tPERCENTAGE\n")
-            for taxid, rank, taxpath, taxpathsn, pct in out_rows:
-                handle.write(f"{taxid}\t{rank}\t{taxpath}\t{taxpathsn}\t{format_percentage(pct)}\n")
+            for row in out_rows:
+                handle.write("\t".join(row) + "\n")
             written += len(out_rows)
     print(f"Wrote {written} entries for {len(blocks)} sample(s) to {output_file}")
 
@@ -160,8 +177,9 @@ def format_percentage(pct: float) -> str:
     return text
 
 
-def fix_sample(taxonomy: TaxonomyResolver, sample_id: str, rows: List[Row], ranks: List[str], fill_higher: bool,
-               renormalise: bool) -> List[Tuple[int, str, str, str, float]]:
+def fix_sample(taxonomy: TaxonomyResolver, sample_id: str, rows: List[Union[Row, StrainRow]], ranks: List[str],
+               fill_higher: bool, renormalise: bool) -> List[Tuple[str, str, str, str, str]]:
+    """Output rows (TAXID, RANK, TAXPATH, TAXPATHSN, PERCENTAGE) of one sample."""
     print(f"Processing {len(rows)} entries for sample '{sample_id}'...")
 
     # rank -> taxid -> percentage ; node info for TAXPATH
@@ -169,9 +187,29 @@ def fix_sample(taxonomy: TaxonomyResolver, sample_id: str, rows: List[Row], rank
     node_info: Dict[Tuple[str, int], Tuple[str, str]] = {}
     dropped_ranks: Dict[str, int] = defaultdict(int)
     remapped: Dict[str, int] = defaultdict(int)
-    unresolved: List[int] = []
+    unresolved: List[Union[int, str]] = []
 
-    for taxid, rank, pct in rows:
+    strain_rows, strain_nodes = [], []
+    for row in rows:
+        if not isinstance(row, StrainRow) or float(row.percentage) == 0:
+            continue
+        if "strain" not in ranks:
+            dropped_ranks["strain"] += 1
+            continue
+        nodes = strain_row_nodes(taxonomy, row, ranks)
+        if not row.taxpath:
+            if not nodes:
+                unresolved.append(row.taxid)
+                continue
+            taxpath, taxpathsn = build_paths(nodes, "strain", ranks)
+            row = row._replace(taxpath=taxpath + row.taxid, taxpathsn=taxpathsn)
+        strain_rows.append(row)
+        strain_nodes.append(nodes)
+    if strain_rows:
+        print(f"Warning: {len(strain_rows)} strain row(s) with identifiers of the form N.M are passed through "
+              f"unchanged: {', '.join(row.taxid for row in strain_rows[:10])}")
+
+    for taxid, rank, pct in (row for row in rows if not isinstance(row, StrainRow)):
         selected = rank_nodes_for_taxid(taxonomy, taxid, ranks)
         if selected is None:
             unresolved.append(taxid)
@@ -209,21 +247,26 @@ def fix_sample(taxonomy: TaxonomyResolver, sample_id: str, rows: List[Row], rank
         listed = {rank: dict(entries) for rank, entries in abundance.items() if entries}
         filled: Dict[str, Dict[int, float]] = defaultdict(lambda: defaultdict(float))
         contributions = defaultdict(int)
-        for source, entries in listed.items():
-            for taxid, pct in entries.items():
-                selected = rank_nodes_for_taxid(taxonomy, taxid, ranks)
-                if not selected:
+        sources = [(source, rank_nodes_for_taxid(taxonomy, taxid, ranks), pct)
+                   for source, entries in listed.items() for taxid, pct in entries.items()]
+        sources += [("strain", nodes, float(row.percentage)) for row, nodes in zip(strain_rows, strain_nodes)]
+        for source, selected, pct in sources:
+            if not selected:
+                continue
+            for target in ranks[: ranks.index(source)]:
+                if target not in selected:
                     continue
-                for target in ranks[: ranks.index(source)]:
-                    if target not in selected:
-                        continue
-                    covering = ranks[ranks.index(target): ranks.index(source)]
-                    if any(r in selected and selected[r][0] in listed.get(r, {}) for r in covering):
-                        continue
-                    htid, _ = selected[target]
-                    filled[target][htid] += pct
-                    node_info[(target, htid)] = build_paths(selected, target, ranks)
-                    contributions[target] += 1
+                covering = ranks[ranks.index(target): ranks.index(source)]
+                if any(r in selected and selected[r][0] in listed.get(r, {}) for r in covering):
+                    continue
+                htid, _ = selected[target]
+                filled[target][htid] += pct
+                node_info[(target, htid)] = build_paths(selected, target, ranks)
+                contributions[target] += 1
+        placed = sum(1 for nodes in strain_nodes if nodes)
+        if placed < len(strain_rows):
+            print(f"Warning: {len(strain_rows) - placed} strain row(s) with N.M identifiers have no known "
+                  f"ancestor and do not count towards higher ranks")
         for target, entries in filled.items():
             for htid, pct in entries.items():
                 abundance[target][htid] += pct
@@ -239,10 +282,15 @@ def fix_sample(taxonomy: TaxonomyResolver, sample_id: str, rows: List[Row], rank
     out_rows = []
     for rank in ranks:
         entries = abundance[rank]
-        if not entries:
+        passed = strain_rows if rank == "strain" else []
+        if not entries and not passed:
             continue
-        total = sum(entries.values())
-        if renormalise and total > 0 and abs(total - 100.0) > 0.01:
+        total = sum(entries.values()) + sum(float(row.percentage) for row in passed)
+        if renormalise and passed:
+            print(f"Warning: rank 'strain' (sum {total:.4f}%) is not renormalised, because its rows with N.M "
+                  f"identifiers are left unchanged")
+            factor = 1.0
+        elif renormalise and total > 0 and abs(total - 100.0) > 0.01:
             print(f"Renormalising rank '{rank}' (sum {total:.4f}%) to 100%")
             factor = 100.0 / total
         else:
@@ -253,7 +301,8 @@ def fix_sample(taxonomy: TaxonomyResolver, sample_id: str, rows: List[Row], rank
             if pct <= 0:
                 continue
             taxpath, taxpathsn = node_info[(rank, taxid)]
-            out_rows.append((taxid, rank, taxpath, taxpathsn, pct * factor))
+            out_rows.append((str(taxid), rank, taxpath, taxpathsn, format_percentage(pct * factor)))
+        out_rows.extend((row.taxid, rank, row.taxpath, row.taxpathsn, row.percentage) for row in passed)
 
     if not out_rows:
         sys.exit(f"ERROR: no entries left for sample '{sample_id}' after fixing; nothing written")

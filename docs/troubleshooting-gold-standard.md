@@ -17,10 +17,11 @@ python3 bin/validate_bioboxes.py gold_standard.bioboxes
 **Error:**
 
 ```
-CRITICAL: Column count mismatch! Header has 5 columns but first data row has 4 columns.
+[my_sample] Line 6: no value for PERCENTAGE (expected 5 columns, got 4)
 ```
 
-**Cause:** The column header lists TAXPATH but the data rows are missing that column.
+**Cause:** The column header lists a column that OPAL reads (TAXID, RANK, TAXPATH, TAXPATHSN or PERCENTAGE), but the
+data row has no such field. Other columns, such as `_CAMI_GENOMEID`, may be missing at the end of a row.
 
 **Fix:**
 
@@ -64,9 +65,10 @@ meaningless. `validate_bioboxes.py` reports the per-rank sums; fix with
 
 ### Issue 2c: Only species (or strain) level truth is available
 
-Simulated datasets often provide the truth at the species or strain level only. OPAL evaluates every rank in
-`@Ranks`, so missing higher ranks count as "nothing is true at this rank" and every prediction becomes a false
-positive. Derive the higher ranks from the leaves:
+Simulated datasets often provide the truth at the species or strain level only. OPAL and the per-taxon comparison
+evaluate only the ranks that have entries in the gold standard, so the higher ranks are missing from the results.
+A gold standard with entries only at strain rank is rejected, because OPAL stops when none of the ranks from
+superkingdom to species can be evaluated. Derive the higher ranks from the leaves:
 
 ```bash
 python3 bin/fix_gold_standard.py -i truth_species.tsv -o gold_standard.bioboxes \
@@ -117,12 +119,23 @@ python3 bin/validate_bioboxes.py gold_standard.bioboxes --taxdump taxdump
 The check applies to gold standards with an `@TaxonomyID` starting with `NCBI`, and only when the pipeline
 prepares a taxdump (see [usage](usage.md#taxonomy-database---taxdump)).
 
+### Issue 2f: Strain identifiers of the form N.M
+
+CAMI gold standards name genomes without an own taxonomy ID `N.M`, the `M`-th genome of NCBI taxonomy ID `N` (for
+example `1121391.1`). They are accepted at strain rank, as `TAXID` and as last element of `TAXPATH`. At other ranks
+they are an error.
+
+`fix_gold_standard.py` writes these rows unchanged, with a warning. Outdated taxonomy IDs in their `TAXPATH` thus
+remain, and the validator reports them as a warning. With `--fill-higher-ranks` their abundance is added to the higher
+ranks, unless an ancestor is listed. With `--renormalise` the strain rank of such a sample is not rescaled. As for all
+rows, zero abundances and columns such as `_CAMI_GENOMEID` are not written.
+
 ### Issue 3: Missing Required Headers
 
 **Error:**
 
 ```
-Missing required header: @TaxonomyID
+Missing required header: @SampleID
 ```
 
 **Fix:** Add required metadata headers to your file:
@@ -133,6 +146,9 @@ Missing required header: @TaxonomyID
 @Ranks:superkingdom|phylum|class|order|family|genus|species|strain
 @TaxonomyID:NCBI
 ```
+
+`@TaxonomyID` is recommended. CAMI gold standards lack it; the validator then gives a warning and reads the taxonomy
+IDs as NCBI IDs.
 
 ## Validation Workflow
 
@@ -163,9 +179,10 @@ The enhanced `validate_bioboxes.py` script checks:
 
 ✓ **Critical Issues (will cause OPAL to fail):**
 
-- Missing required headers (@SampleID, @Version, @Ranks, @TaxonomyID)
-- Missing required columns (TAXID, RANK, TAXPATH, TAXPATHSN, PERCENTAGE)
-- Column count mismatch between header and data rows
+- Missing required headers (@SampleID, @Version, @Ranks)
+- Missing required columns (TAXID, RANK, TAXPATH, PERCENTAGE)
+- Data rows without a value for a column that OPAL reads, or with more fields than columns
+- Samples without an abundance above zero, or with entries only at strain rank
 - Unsupported ranks in data (root, no rank, unknown, cellular root, domain, kingdom, subspecies)
 
 ✓ **Data Quality Issues:**
@@ -175,7 +192,8 @@ The enhanced `validate_bioboxes.py` script checks:
 - Percentages not summing to ~100%
 - Duplicate TAXID entries
 - TAXPATH format validation
-- TAXPATHSN/TAXPATH element count matching
+- TAXPATHSN/TAXPATH element count matching (warning)
+- Missing @TaxonomyID (warning)
 
 ✓ **Statistics:**
 
@@ -220,8 +238,8 @@ Output:
 Output:
 
 ```
-✗ CRITICAL: Column count mismatch! Header has 5 columns but first data row has 4 columns.
-✗ CRITICAL: Data contains unsupported ranks: ['root']
+✗ [test1] Line 6: no value for PERCENTAGE (expected 5 columns, got 4)
+✗ [test1] Line 7: no value for PERCENTAGE (expected 5 columns, got 4)
 ✗ INVALID: File has format issues
 ```
 

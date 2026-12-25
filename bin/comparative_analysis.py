@@ -11,7 +11,8 @@ Outputs (``<prefix>_...``):
   * ``_pca.html``              PCA of tools on their OPAL metric profile (all ranks)
   * ``_diff_taxa.tsv``         per taxon comparison of each classifier against the
                                gold standard (observed vs expected abundance,
-                               absolute and log2 difference, TP/FP/FN status)
+                               absolute and log2 difference, TP/FP/FN status);
+                               only ranks present in the gold standard
   * ``_comparison.html``       HTML report with per-rank metric plots and tables
   * ``_opal_summary_mqc.tsv``  MultiQC custom-content table (one row per tool)
 
@@ -42,6 +43,10 @@ except ImportError as exc:  # pragma: no cover - depends on environment
     print(f"[comparative_analysis.py] WARNING: Missing dependencies: {exc}", file=sys.stderr)
     print("[comparative_analysis.py] Falling back to placeholder mode", file=sys.stderr)
     FULL_ANALYSIS = False
+
+# the shared reader lives next to this script in bin/
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from cami_profile import read_blocks  # noqa: E402
 
 __version__ = "2.1.0"
 
@@ -208,28 +213,9 @@ def read_bioboxes(path: Path, sample_id: Optional[str] = None) -> "pd.DataFrame"
 
     For multi-sample files only the block matching ``sample_id`` is returned.
     """
-    rows = []
-    columns: List[str] = []
-    current_sample = None
-    with open(path) as handle:
-        for raw in handle:
-            line = raw.rstrip("\n")
-            if not line.strip() or line.startswith("#"):
-                continue
-            if line.startswith("@@"):
-                columns = [c.strip() for c in line[2:].split("\t")]
-                continue
-            if line.startswith("@"):
-                key, _, value = line[1:].partition(":")
-                if key.strip().lower() == "sampleid":
-                    current_sample = value.strip()
-                continue
-            if sample_id is not None and current_sample is not None and current_sample != sample_id:
-                continue
-            fields = line.split("\t")
-            if not columns or len(fields) < len(columns):
-                continue
-            rows.append(dict(zip(columns, fields)))
+    rows = [row for block in read_blocks(path)
+            if sample_id is None or block.headers.get("SampleID", sample_id) == sample_id
+            for row in block.rows]
     df = pd.DataFrame(rows)
     if df.empty:
         return pd.DataFrame(columns=["TAXID", "RANK", "TAXPATH", "TAXPATHSN", "PERCENTAGE"])
@@ -237,16 +223,26 @@ def read_bioboxes(path: Path, sample_id: Optional[str] = None) -> "pd.DataFrame"
     if "TAXPATHSN" not in df.columns:
         df["TAXPATHSN"] = ""
     df["TAXID"] = df["TAXID"].astype(str)
-    df["name"] = df["TAXPATHSN"].astype(str).str.split("|").str[-1].fillna("")
+    df["name"] = df["TAXPATHSN"].fillna("").astype(str).str.split("|").str[-1].fillna("")
     return df[["TAXID", "RANK", "PERCENTAGE", "name"]]
 
 
 def perform_differential_abundance(gold_df: "pd.DataFrame", profiles: Dict[str, "pd.DataFrame"],
                                    output_file: Path, min_abs: float = 0.0) -> "pd.DataFrame":
-    """Per-taxon comparison of each profile with the gold standard."""
+    """Per-taxon comparison of each profile with the gold standard.
+
+    Limited to the ranks with an abundance above zero in the gold standard: OPAL evaluates no
+    others, and predictions at a rank without truth are not false positives.
+    """
     log("Comparing per-taxon abundances with the gold standard...")
     records = []
+    gold_ranks = set(gold_df.loc[gold_df["PERCENTAGE"] > 0, "RANK"])
     for label, prof in profiles.items():
+        skipped = set(prof.loc[prof["PERCENTAGE"] > 0, "RANK"]) - gold_ranks
+        if skipped:
+            log(f"{label}: ranks not compared, as the gold standard has no entries for them: "
+                f"{', '.join(sorted(skipped, key=lambda r: RANK_ORDER.index(r) if r in RANK_ORDER else 99))}")
+        prof = prof[prof["RANK"].isin(gold_ranks)]
         merged = pd.merge(
             gold_df.rename(columns={"PERCENTAGE": "expected_pct", "name": "name_gs"}),
             prof.rename(columns={"PERCENTAGE": "observed_pct", "name": "name_obs"}),
@@ -367,7 +363,7 @@ def create_comparison_report(sample_id: str, labels: List[str], wide: Optional["
         counts = diff_df.groupby(["classifier", "rank", "status"]).size().unstack(fill_value=0)
         diff_html = (
             "<p>Number of taxa per classifier and rank that are shared with the gold standard (TP), "
-            "predicted but absent from it (FP) or missed (FN):</p>"
+            "predicted but absent from it (FP) or missed (FN), for the ranks present in the gold standard:</p>"
             + counts.to_html(classes="metrics", border=0)
         )
 
@@ -401,6 +397,8 @@ def create_comparison_report(sample_id: str, labels: List[str], wide: Optional["
 {table_html}
 <h2>Taxon-level agreement with the gold standard</h2>
 {diff_html}
+<p class="note">The per-taxon comparison uses the unfiltered, unnormalised profiles. The settings --opal_filter,
+--opal_normalize and --opal_ranks affect only the OPAL output, so its counts can differ from these.</p>
 <p class="note">Metrics are computed by CAMI OPAL. Completeness = recall, Purity = precision, F1 = harmonic mean of both;
 L1 norm error (0-2), Bray-Curtis (0-1) and UniFrac errors are distances where lower is better.
 No significance testing is performed: one profile per classifier provides no replication.</p>
@@ -460,7 +458,8 @@ def main() -> None:
         else:
             profile_labels = labels
         gold_df = read_bioboxes(args.gold_standard, args.sample_id)
-        if gold_df.empty:
+        # Never pool the samples of a multi-sample file: their ranks and abundances differ
+        if gold_df.empty and len(read_blocks(args.gold_standard)) == 1:
             log(f"WARNING: no entries for sample {args.sample_id} in gold standard; using whole file")
             gold_df = read_bioboxes(args.gold_standard)
         profiles = {}

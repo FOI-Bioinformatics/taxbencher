@@ -58,7 +58,7 @@ See [Test Coverage Report](../reports/test-coverage.md) for detailed analysis.
 ## Python Unit Tests
 
 The scientific core of the pipeline lives in `bin/` (`taxpasta_to_bioboxes.py`, `fix_gold_standard.py`,
-`validate_bioboxes.py`, `summarise_benchmark.py`). These scripts are unit tested with pytest, independently of
+`validate_bioboxes.py`, `cami_profile.py`, `summarise_benchmark.py`). These scripts are unit tested with pytest, independently of
 Nextflow, against the reduced pinned taxonomy in `assets/test_data/taxonomy/`:
 
 ```bash
