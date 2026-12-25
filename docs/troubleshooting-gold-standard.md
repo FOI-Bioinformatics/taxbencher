@@ -46,8 +46,8 @@ CRITICAL: Data contains unsupported ranks for OPAL: ['cellular root', 'domain', 
 - Reconstructs TAXPATH/TAXPATHSN from the NCBI taxonomy (taxopy), one element per rank of `@Ranks`; merged
   (outdated) taxonomy IDs are replaced by their current ID
 - Filters out unsupported ranks (root, no rank, kingdom, cellular root, etc.)
-- Maps `domain` → `superkingdom` and `subspecies`/`no rank` below species → `strain`; taxa below the strain
-  level are aggregated into their strain ancestor
+- Maps `domain` and `acellular root` (Viruses) → `superkingdom`, and `subspecies`/`no rank` below species →
+  `strain`; taxa below the strain level are aggregated into their strain ancestor
 - Optionally derives higher ranks from species/strain level truth (`--fill-higher-ranks`)
 - Optionally rescales every rank to exactly 100 % (`--renormalise`)
 

@@ -31,17 +31,9 @@ from typing import Dict, List, Optional, Tuple
 
 # shared taxonomy helpers live next to this script in bin/
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from taxbencher_taxonomy import TaxonomyResolver  # noqa: E402
+from taxbencher_taxonomy import TaxonomyResolver, normalise_rank, select_rank_nodes  # noqa: E402
 
 DEFAULT_RANKS = ["superkingdom", "phylum", "class", "order", "family", "genus", "species", "strain"]
-RANK_ALIASES = {"domain": "superkingdom", "subspecies": "strain"}
-BELOW_SPECIES_RANKS = {"strain", "subspecies", "no rank", "isolate", "serotype", "serogroup", "biotype",
-                       "genotype", "pathogroup", "forma specialis", "varietas", "forma", "clade"}
-
-
-def normalise_rank(rank: str) -> str:
-    rank = (rank or "").strip().lower()
-    return RANK_ALIASES.get(rank, rank)
 
 
 def load_taxonomy(taxdump: Optional[Path]) -> TaxonomyResolver:
@@ -108,27 +100,11 @@ def parse_input(path: Path) -> List[Tuple[Dict[str, str], List[Row]]]:
     return blocks
 
 
-def select_rank_nodes(taxonomy: TaxonomyResolver, taxid: int, ranks: List[str]) -> Optional[Dict[str, Tuple[int, str]]]:
-    resolved = taxonomy.resolve(taxid)
-    if resolved is None or not resolved.taxids:
-        return None
-    lineage = resolved.taxids
-    rank_of = dict(zip(resolved.taxids, resolved.ranks))
-    name_of = dict(zip(resolved.taxids, resolved.names))
-    selected: Dict[str, Tuple[int, str]] = {}
-    species_index = None
-    for idx, tid in enumerate(lineage):
-        nrank = normalise_rank(rank_of.get(tid, "no rank"))
-        if nrank in ranks and nrank not in selected:
-            selected[nrank] = (tid, name_of.get(tid, f"taxid_{tid}"))
-        if nrank == "species":
-            species_index = idx
-    if "strain" in ranks and "strain" not in selected and species_index is not None:
-        for idx in range(len(lineage) - 1, species_index, -1):
-            if normalise_rank(rank_of.get(lineage[idx], "no rank")) in BELOW_SPECIES_RANKS:
-                selected["strain"] = (lineage[idx], name_of.get(lineage[idx], f"taxid_{lineage[idx]}"))
-                break
-    return selected
+def rank_nodes_for_taxid(taxonomy: TaxonomyResolver, taxid: int,
+                         ranks: List[str]) -> Optional[Dict[str, Tuple[int, str]]]:
+    """``select_rank_nodes`` for a taxonomy ID; None for unknown or deleted IDs."""
+    lineage = taxonomy.resolve(taxid)
+    return None if lineage is None else select_rank_nodes(lineage, ranks)
 
 
 def build_paths(selected: Dict[str, Tuple[int, str]], rank: str, ranks: List[str]) -> Tuple[str, str]:
@@ -196,7 +172,7 @@ def fix_sample(taxonomy: TaxonomyResolver, sample_id: str, rows: List[Row], rank
     unresolved: List[int] = []
 
     for taxid, rank, pct in rows:
-        selected = select_rank_nodes(taxonomy, taxid, ranks)
+        selected = rank_nodes_for_taxid(taxonomy, taxid, ranks)
         if selected is None:
             unresolved.append(taxid)
             continue
@@ -235,7 +211,7 @@ def fix_sample(taxonomy: TaxonomyResolver, sample_id: str, rows: List[Row], rank
         contributions = defaultdict(int)
         for source, entries in listed.items():
             for taxid, pct in entries.items():
-                selected = select_rank_nodes(taxonomy, taxid, ranks)
+                selected = rank_nodes_for_taxid(taxonomy, taxid, ranks)
                 if not selected:
                     continue
                 for target in ranks[: ranks.index(source)]:

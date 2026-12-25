@@ -159,8 +159,8 @@ python3 bin/fix_gold_standard.py \
 
 The script automatically:
 
-- Filters unsupported ranks (no rank, root, domain, kingdom, subspecies, etc.)
-- Maps compatible ranks (domain→superkingdom, subspecies→strain)
+- Filters unsupported ranks (no rank, root, kingdom, cellular root, etc.)
+- Maps compatible ranks (domain and acellular root→superkingdom, subspecies→strain)
 - Renormalizes percentages after filtering
 
 ### Raw Profiler Format Errors

@@ -51,25 +51,17 @@ import pandas as pd
 
 # shared taxonomy helpers live next to this script in bin/
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from taxbencher_taxonomy import Lineage, TaxonomyResolver  # noqa: E402
+from taxbencher_taxonomy import (  # noqa: E402
+    BELOW_SPECIES_RANKS,
+    Lineage,
+    TaxonomyResolver,
+    normalise_rank,
+    select_rank_nodes,
+)
 
 __version__ = "2.1.0"
 
 DEFAULT_RANKS = "superkingdom|phylum|class|order|family|genus|species|strain"
-
-# Non-standard rank names that map onto CAMI ranks.
-# NCBI (2025+) uses "domain" for Bacteria/Archaea/Eukaryota; older dumps use
-# "superkingdom".  "kingdom" (e.g. Pseudomonadati) is deliberately NOT mapped:
-# it is a level between superkingdom and phylum and would double count.
-RANK_ALIASES = {
-    "domain": "superkingdom",
-    "subspecies": "strain",
-}
-
-# Ranks that may hold strain-level entries below species in NCBI
-BELOW_SPECIES_RANKS = {"strain", "subspecies", "no rank", "isolate", "serotype",
-                       "serogroup", "biotype", "genotype", "pathogroup",
-                       "forma specialis", "varietas", "forma", "clade"}
 
 UNCLASSIFIED_TAXID = 0
 # taxpasta stores MetaPhlAn relative abundances as percent x 1e6, so 100 % == 1e8.
@@ -128,37 +120,6 @@ class LineageColumnResolver:
     @staticmethod
     def available(df: pd.DataFrame) -> bool:
         return {"id_lineage", "rank_lineage"}.issubset(df.columns)
-
-
-def normalise_rank(rank: str) -> str:
-    rank = (rank or "").strip().lower()
-    return RANK_ALIASES.get(rank, rank)
-
-
-def select_rank_nodes(lineage: Lineage, ranks: List[str]) -> Dict[str, Tuple[int, str]]:
-    """
-    Pick, for every requested rank, the single lineage node representing it.
-
-    Returns mapping rank -> (taxid, name).  For ``strain`` the deepest node
-    below the species node is used when no node carries an explicit
-    strain/subspecies rank (CAMI convention for NCBI "no rank" strains).
-    """
-    selected: Dict[str, Tuple[int, str]] = {}
-    species_index = None
-    for idx, (tid, rank, name) in enumerate(zip(lineage.taxids, lineage.ranks, lineage.names)):
-        nrank = normalise_rank(rank)
-        if nrank in ranks and nrank not in selected:
-            selected[nrank] = (tid, name)
-        if nrank == "species":
-            species_index = idx
-
-    if "strain" in ranks and "strain" not in selected and species_index is not None:
-        # deepest node below species whose rank is a strain-like rank
-        for idx in range(len(lineage.taxids) - 1, species_index, -1):
-            if normalise_rank(lineage.ranks[idx]) in BELOW_SPECIES_RANKS:
-                selected["strain"] = (lineage.taxids[idx], lineage.names[idx])
-                break
-    return selected
 
 
 def read_profile(input_file: Path) -> pd.DataFrame:

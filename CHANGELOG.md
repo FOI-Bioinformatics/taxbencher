@@ -17,6 +17,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A `classifier` value containing shell syntax was executed by the task scripts; it is now rejected.
 - Raw input with an unsupported profiler name or with `taxonomy_db: GTDB` is rejected by the workflow instead of
   failing in, or after, a task.
+- Viral abundance was missing at the superkingdom rank with current NCBI taxdumps, which rank Viruses as
+  `acellular root`; this rank is now mapped to `superkingdom`. The rank rules of `taxpasta_to_bioboxes.py` and
+  `fix_gold_standard.py` are defined once, in `bin/taxbencher_taxonomy.py`.
 
 ## v1.5.0 - 2026-11-08
 

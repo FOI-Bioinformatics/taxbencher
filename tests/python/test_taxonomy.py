@@ -100,3 +100,74 @@ def test_fixer_replaces_merged_taxid(fixer, merged_taxonomy, tmp_path):
                             True, False, "NCBI", "0.9.1")
     _, rows = read_profile(out)
     assert {row["TAXID"] for row in rows if row["RANK"] == "species"} == {str(ECOLI)}
+
+
+VIRUSES = 10239
+PHAGE_T4 = 10665
+
+
+@pytest.fixture
+def viral_taxonomy(taxonomy_dir, tmp_path):
+    """Copy of the reduced taxdump with Viruses ranked "acellular root", as in current NCBI dumps."""
+    directory = tmp_path / "taxdump_viral"
+    shutil.copytree(taxonomy_dir, directory)
+    with open(directory / "nodes.dmp", "a") as handle:
+        handle.write(f"{VIRUSES}\t|\t1\t|\tacellular root\t|\n")
+        handle.write(f"{PHAGE_T4}\t|\t{VIRUSES}\t|\tspecies\t|\n")
+    with open(directory / "names.dmp", "a") as handle:
+        handle.write(f"{VIRUSES}\t|\tViruses\t|\t\t|\tscientific name\t|\n")
+        handle.write(f"{PHAGE_T4}\t|\tEscherichia phage T4\t|\t\t|\tscientific name\t|\n")
+    return directory
+
+
+def test_acellular_root_is_the_superkingdom_of_viruses(taxonomy):
+    lineage = taxonomy.Lineage([1, 10239, 2559587], ["no rank", "acellular root", "realm"],
+                               ["root", "Viruses", "Riboviria"])
+    assert taxonomy.select_rank_nodes(lineage, ["superkingdom", "phylum"]) == {"superkingdom": (10239, "Viruses")}
+
+
+def test_cellular_root_and_kingdom_are_not_superkingdom(taxonomy):
+    assert taxonomy.normalise_rank("cellular root") == "cellular root"
+    assert taxonomy.normalise_rank("kingdom") == "kingdom"
+
+
+def test_converter_and_fixer_share_rank_rules(converter, fixer, taxonomy):
+    assert converter.normalise_rank("acellular root") == fixer.normalise_rank("acellular root") == "superkingdom"
+
+
+def superkingdoms(rows):
+    return {int(row["TAXID"]): float(row["PERCENTAGE"]) for row in rows if row["RANK"] == "superkingdom"}
+
+
+def test_converter_keeps_viral_abundance_at_superkingdom(converter, viral_taxonomy, tmp_path):
+    src = tmp_path / "viral.tsv"
+    src.write_text(f"taxonomy_id\tcount\n{ECOLI}\t50\n{PHAGE_T4}\t50\n")
+    out = tmp_path / "viral.bioboxes"
+    converter.convert_taxpasta_to_bioboxes(input_file=src, output_file=out, sample_id="s1",
+                                           ranks=converter.parse_ranks(converter.DEFAULT_RANKS),
+                                           taxdump=viral_taxonomy)
+    _, rows = read_profile(out)
+    assert superkingdoms(rows) == {2: 50.0, VIRUSES: 50.0}
+
+
+def test_converter_maps_acellular_root_from_lineage_columns(converter, tmp_path):
+    src = tmp_path / "lineage.tsv"
+    src.write_text("taxonomy_id\tcount\tid_lineage\trank_lineage\tlineage\n"
+                   f"{PHAGE_T4}\t10\t1;{VIRUSES};{PHAGE_T4}\tno rank;acellular root;species\t"
+                   "root;Viruses;Escherichia phage T4\n")
+    out = tmp_path / "lineage.bioboxes"
+    converter.convert_taxpasta_to_bioboxes(input_file=src, output_file=out, sample_id="s1",
+                                           ranks=converter.parse_ranks(converter.DEFAULT_RANKS),
+                                           use_taxonomy=False)
+    _, rows = read_profile(out)
+    assert superkingdoms(rows) == {VIRUSES: 100.0}
+
+
+def test_fixer_keeps_viral_abundance_at_superkingdom(fixer, viral_taxonomy, tmp_path):
+    src = tmp_path / "truth.tsv"
+    src.write_text(f"{ECOLI}\tspecies\t50\n{PHAGE_T4}\tspecies\t50\n")
+    out = tmp_path / "gold.bioboxes"
+    fixer.fix_gold_standard(src, out, "s", fixer.DEFAULT_RANKS, viral_taxonomy,
+                            True, False, "NCBI", "0.9.1")
+    _, rows = read_profile(out)
+    assert superkingdoms(rows) == {2: 50.0, VIRUSES: 50.0}

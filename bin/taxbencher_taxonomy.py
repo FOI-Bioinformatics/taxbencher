@@ -12,6 +12,10 @@ lineage is built, so an outdated ID in a profile ends up on the same node as the
 current ID in the gold standard. taxopy itself keeps the old ID as the leaf of the
 lineage, which would make OPAL count the taxon as a false positive.
 
+The rules that place a lineage on the CAMI ranks (``normalise_rank``,
+``select_rank_nodes``) are defined here, so that predictions and gold standards are
+treated alike.
+
 Command line (used by the PREPARE_TAXDUMP module)::
 
     taxbencher_taxonomy.py extract taxdump.tar.gz taxdump/
@@ -24,12 +28,28 @@ import sys
 import tarfile
 import zipfile
 from pathlib import Path
-from typing import Dict, List, Optional, Sequence, Union
+from typing import Dict, List, Optional, Sequence, Tuple, Union
 
 __version__ = "1.0.0"
 
 REQUIRED_DMP = ("nodes.dmp", "names.dmp")
 OPTIONAL_DMP = ("merged.dmp",)
+
+# Non-standard rank names that map onto CAMI ranks.
+# NCBI (2025+) uses "domain" for Bacteria/Archaea/Eukaryota and "acellular root" for
+# Viruses; older dumps use "superkingdom" for both.  "cellular root" and "kingdom"
+# (e.g. Pseudomonadati) are deliberately NOT mapped: they are levels above and below
+# superkingdom and would double count.
+RANK_ALIASES = {
+    "domain": "superkingdom",
+    "acellular root": "superkingdom",
+    "subspecies": "strain",
+}
+
+# Ranks that may hold strain-level entries below species in NCBI
+BELOW_SPECIES_RANKS = {"strain", "subspecies", "no rank", "isolate", "serotype",
+                       "serogroup", "biotype", "genotype", "pathogroup",
+                       "forma specialis", "varietas", "forma", "clade"}
 
 PathLike = Union[str, Path]
 
@@ -43,6 +63,37 @@ class Lineage:
         self.taxids = list(taxids)
         self.ranks = list(ranks)
         self.names = list(names)
+
+
+def normalise_rank(rank: str) -> str:
+    rank = (rank or "").strip().lower()
+    return RANK_ALIASES.get(rank, rank)
+
+
+def select_rank_nodes(lineage: Lineage, ranks: List[str]) -> Dict[str, Tuple[int, str]]:
+    """
+    Pick, for every requested rank, the single lineage node representing it.
+
+    Returns mapping rank -> (taxid, name).  For ``strain`` the deepest node
+    below the species node is used when no node carries an explicit
+    strain/subspecies rank (CAMI convention for NCBI "no rank" strains).
+    """
+    selected: Dict[str, Tuple[int, str]] = {}
+    species_index = None
+    for idx, (tid, rank, name) in enumerate(zip(lineage.taxids, lineage.ranks, lineage.names)):
+        nrank = normalise_rank(rank)
+        if nrank in ranks and nrank not in selected:
+            selected[nrank] = (tid, name)
+        if nrank == "species":
+            species_index = idx
+
+    if "strain" in ranks and "strain" not in selected and species_index is not None:
+        # deepest node below species whose rank is a strain-like rank
+        for idx in range(len(lineage.taxids) - 1, species_index, -1):
+            if normalise_rank(lineage.ranks[idx]) in BELOW_SPECIES_RANKS:
+                selected["strain"] = (lineage.taxids[idx], lineage.names[idx])
+                break
+    return selected
 
 
 def extract_taxdump(archive: PathLike, dest: PathLike) -> Path:
