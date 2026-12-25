@@ -1,0 +1,80 @@
+nextflow_pipeline {
+
+    name "Test samplesheet validation"
+    script "../main.nf"
+    tag "pipeline"
+    config "../conf/test.config"
+    options "-stub"
+
+    test("rejects shell characters in classifier") {
+
+        when {
+            params {
+                outdir = "$outputDir"
+                input  = "$projectDir/assets/test_data/samplesheet_bad_classifier.csv"
+            }
+        }
+
+        then {
+            def log_text = (workflow.stdout + workflow.stderr).join('\n')
+            assertAll(
+                { assert workflow.failed },
+                { assert log_text.contains('Classifier name must be provided and may only contain') }
+            )
+        }
+    }
+
+    test("rejects GTDB with raw input") {
+
+        when {
+            params {
+                outdir = "$outputDir"
+                input  = "$projectDir/assets/test_data/samplesheet_bad_gtdb_raw.csv"
+            }
+        }
+
+        then {
+            def log_text = (workflow.stdout + workflow.stderr).join('\n')
+            assertAll(
+                { assert workflow.failed },
+                { assert log_text.contains('lineage columns') }
+            )
+        }
+    }
+
+    test("rejects an unsupported profiler with raw input") {
+
+        when {
+            params {
+                outdir = "$outputDir"
+                input  = "$projectDir/assets/test_data/samplesheet_bad_profiler_raw.csv"
+            }
+        }
+
+        then {
+            def log_text = (workflow.stdout + workflow.stderr).join('\n')
+            assertAll(
+                { assert workflow.failed },
+                { assert log_text.contains("test_sample_custom: classifier 'my-tool.v2' is not a taxpasta profiler") }
+            )
+        }
+    }
+
+    test("accepts profiler spellings for raw input and other names for standardised input") {
+
+        when {
+            params {
+                outdir = "$outputDir"
+                input  = "$projectDir/assets/test_data/samplesheet_classifier_spelling.csv"
+            }
+        }
+
+        then {
+            assertAll(
+                { assert workflow.success },
+                { assert workflow.trace.succeeded().count { task -> task.name.contains('TAXPASTA_STANDARDISE') } == 2 },
+                { assert snapshot(removeNextflowVersion("$outputDir/pipeline_info/taxbencher_software_mqc_versions.yml")).match() }
+            )
+        }
+    }
+}

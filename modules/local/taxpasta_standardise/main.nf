@@ -20,6 +20,8 @@ process TAXPASTA_STANDARDISE {
     script:
     def args = task.ext.args ?: ''
     def prefix = task.ext.prefix ?: "${meta.id}"
+    // meta.profiler is the normalised taxpasta name; meta.classifier keeps the samplesheet spelling
+    def profiler = meta.profiler ?: meta.classifier
     """
     # Log processing information
     echo "[TAXPASTA_STANDARDISE] Processing ${meta.id} with classifier: ${meta.classifier}" >&2
@@ -28,15 +30,15 @@ process TAXPASTA_STANDARDISE {
 
     # Validate classifier is supported by taxpasta
     SUPPORTED_PROFILERS="bracken centrifuge diamond ganon kaiju kmcp kraken2 krakenuniq megan6 metaphlan motus"
-    if ! echo "\$SUPPORTED_PROFILERS" | grep -qw "${meta.classifier}"; then
-        echo "ERROR: Classifier '${meta.classifier}' is not supported by taxpasta." >&2
+    if ! echo "\$SUPPORTED_PROFILERS" | grep -qw "${profiler}"; then
+        echo "ERROR: Classifier '${profiler}' is not supported by taxpasta." >&2
         echo "Supported profilers: \$SUPPORTED_PROFILERS" >&2
         exit 1
     fi
 
     # Run taxpasta standardisation with error handling
     if ! taxpasta standardise \\
-        --profiler ${meta.classifier} \\
+        --profiler ${profiler} \\
         --output ${prefix}.taxpasta.tsv \\
         $args \\
         $profiler_output 2>&1 | tee taxpasta.log; then

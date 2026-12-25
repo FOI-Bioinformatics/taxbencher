@@ -179,6 +179,25 @@ def validateInputParameters() {
 }
 
 //
+// Profilers that taxpasta can standardise
+//
+def taxpastaProfilers() {
+    return ['bracken', 'centrifuge', 'diamond', 'ganon', 'kaiju', 'kmcp', 'kraken2', 'krakenuniq', 'megan6', 'metaphlan', 'motus']
+}
+
+//
+// Translate a samplesheet classifier name to a taxpasta profiler name, or null if there is none.
+// Case is ignored and any name starting with 'metaphlan' (e.g. MetaPhlAn4) means metaphlan.
+//
+def taxpastaProfiler(String classifier) {
+    def name = classifier.toLowerCase()
+    if (name.startsWith('metaphlan')) {
+        return 'metaphlan'
+    }
+    return name in taxpastaProfilers() ? name : null
+}
+
+//
 // Resolve a samplesheet file entry to an existing path.
 // Order: remote URI or absolute path as given; relative to the samplesheet directory;
 // relative to the launch directory; relative to the pipeline directory (bundled test data).

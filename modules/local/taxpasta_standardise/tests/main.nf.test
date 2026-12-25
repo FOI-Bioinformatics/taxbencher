@@ -274,6 +274,25 @@ nextflow_process {
 
     }
 
+    test("taxpasta standardise - profiler from meta") {
+
+        when {
+            process {
+                """
+                input[0] = [
+                    [ id: 'test_metaphlan4', classifier: 'MetaPhlAn4', profiler: 'metaphlan', taxonomy_db: 'NCBI' ],
+                    file('${moduleDir}/testdata/test_metaphlan_fixed.profile', checkIfExists: true)
+                ]
+                """
+            }
+        }
+
+        then {
+            assert process.success
+        }
+
+    }
+
     // Negative tests - error handling
 
     test("taxpasta standardise - empty file should fail") {

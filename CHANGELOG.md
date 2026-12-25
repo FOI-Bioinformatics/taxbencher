@@ -8,6 +8,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - Version bumped to 1.6.0dev after the 1.5.0 release.
+- The samplesheet `classifier` value may only contain letters, digits, `.`, `_` and `-`. For raw profiler
+  output, the name is matched to a taxpasta profiler without regard to case, and names starting with
+  `metaphlan` (e.g. `MetaPhlAn4`) are run as `metaphlan`.
+
+### Fixed
+
+- A `classifier` value containing shell syntax was executed by the task scripts; it is now rejected.
+- Raw input with an unsupported profiler name or with `taxonomy_db: GTDB` is rejected by the workflow instead of
+  failing in, or after, a task.
 
 ## v1.5.0 - 2026-11-08
 

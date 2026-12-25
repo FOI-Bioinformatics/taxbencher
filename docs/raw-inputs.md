@@ -103,9 +103,10 @@ directory, then the launch directory; absolute paths and remote URIs (`s3://`, `
 2. **label** (string, unique, no spaces, commas or pipes)
    - Name of this profile in OPAL and in all outputs, e.g. `sample1_kraken2`
 
-3. **classifier** (string, no spaces)
+3. **classifier** (string; letters, digits, `.`, `_` and `-` only)
    - Taxonomic profiler name
-   - Must match one of the supported profilers
+   - Raw outputs: must be a supported profiler (case is ignored; names starting with `metaphlan` mean
+     `metaphlan`). Standardised profiles may use any name
    - Example: `kraken2`, `metaphlan`, `centrifuge`
 
 4. **taxpasta_file** (file path)
@@ -120,7 +121,7 @@ directory, then the launch directory; absolute paths and remote URIs (`s3://`, `
    - Options: `NCBI`, `GTDB`
    - `NCBI` profiles get their lineages from the NCBI taxdump (`--taxdump`, read with taxopy); `GTDB`
      profiles must carry taxpasta lineage columns (`--add-id-lineage --add-rank-lineage --add-lineage` with a
-     GTDB taxonomy) because the pipeline only resolves NCBI taxonomy IDs
+     GTDB taxonomy) because the pipeline only resolves NCBI taxonomy IDs; raw outputs with `GTDB` are rejected
 
 ## Abundance semantics
 

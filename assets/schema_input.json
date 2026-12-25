@@ -21,8 +21,8 @@
             },
             "classifier": {
                 "type": "string",
-                "pattern": "^\\S+$",
-                "errorMessage": "Classifier name must be provided and cannot contain spaces (use taxpasta profiler names for raw outputs: bracken, centrifuge, diamond, ganon, kaiju, kmcp, kraken2, krakenuniq, megan6, metaphlan, motus)",
+                "pattern": "^[A-Za-z0-9._-]+$",
+                "errorMessage": "Classifier name must be provided and may only contain letters, digits, '.', '_' and '-' (use taxpasta profiler names for raw outputs: bracken, centrifuge, diamond, ganon, kaiju, kmcp, kraken2, krakenuniq, megan6, metaphlan, motus)",
                 "meta": ["classifier"]
             },
             "taxpasta_file": {

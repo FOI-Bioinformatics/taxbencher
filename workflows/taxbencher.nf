@@ -15,6 +15,8 @@ include { paramsSummaryMap       } from 'plugin/nf-schema'
 include { paramsSummaryMultiqc   } from '../subworkflows/nf-core/utils_nfcore_pipeline'
 include { softwareVersionsToYAML } from '../subworkflows/nf-core/utils_nfcore_pipeline'
 include { methodsDescriptionText } from '../subworkflows/local/utils_nfcore_taxbencher_pipeline'
+include { taxpastaProfiler       } from '../subworkflows/local/utils_nfcore_taxbencher_pipeline'
+include { taxpastaProfilers      } from '../subworkflows/local/utils_nfcore_taxbencher_pipeline'
 
 /*
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -97,7 +99,29 @@ workflow TAXBENCHER {
             log.info "[TAXBENCHER] Sample ${meta.sample_id} | Label ${meta.label} | Classifier ${meta.classifier}: Using pre-standardised profile ${input_file.name}"
         }
 
-    ch_branched.needs_standardisation
+    //
+    // Raw outputs need a taxpasta profiler and NCBI taxonomy IDs: standardisation adds no lineage
+    // columns, which GTDB profiles require. Pre-standardised profiles are not restricted this way.
+    //
+    def ch_to_standardise = ch_branched.needs_standardisation
+        .map { meta, input_file ->
+            def profiler = taxpastaProfiler(meta.classifier)
+            if (!profiler) {
+                error(
+                    "${meta.label}: classifier '${meta.classifier}' is not a taxpasta profiler, so ${input_file.name} cannot be standardised. " +
+                    "Supported profilers: ${taxpastaProfilers().join(', ')}."
+                )
+            }
+            if (meta.taxonomy_db == 'GTDB') {
+                error(
+                    "${meta.label}: taxonomy_db GTDB is not supported for raw profiler output (${input_file.name}). " +
+                    "Provide taxpasta output with lineage columns (--add-id-lineage --add-rank-lineage --add-lineage)."
+                )
+            }
+            [meta + [profiler: profiler], input_file]
+        }
+
+    ch_to_standardise
         .subscribe { meta, input_file ->
             log.info "[TAXBENCHER] Sample ${meta.sample_id} | Label ${meta.label} | Classifier ${meta.classifier}: Standardising raw profiler output ${input_file.name}"
         }
@@ -105,7 +129,7 @@ workflow TAXBENCHER {
     //
     // MODULE: Standardise raw profiler outputs (only for files not already in taxpasta format)
     //
-    TAXPASTA_STANDARDISE(ch_branched.needs_standardisation)
+    TAXPASTA_STANDARDISE(ch_to_standardise)
 
     def ch_taxpasta = ch_branched.standardised
         .mix(TAXPASTA_STANDARDISE.out.standardised)
