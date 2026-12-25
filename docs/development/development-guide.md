@@ -59,7 +59,7 @@ This guide provides comprehensive instructions for contributing to taxbencher. F
 
 4. **Verify setup**:
    ```bash
-   nextflow run . -profile test,docker
+   nextflow run . -profile test,docker --outdir results_test
    ```
 
 ### Project Structure Quick Reference
@@ -539,13 +539,13 @@ workflow TAXBENCHER {
 
 ```bash
 # Test with minimal data
-nextflow run . -profile test,docker
+nextflow run . -profile test,docker --outdir results_test
 
 # Test with realistic data
-nextflow run . -profile test_realistic,docker
+nextflow run . -profile test_realistic,docker --outdir results_test
 
 # Test with resume
-nextflow run . -profile test,docker -resume
+nextflow run . -profile test,docker --outdir results_test -resume
 ```
 
 ## Writing Tests
@@ -1208,10 +1208,10 @@ container "community.wave.seqera.io/library/package:hash"
 
 ```bash
 # Solution: Test with larger dataset
-nextflow run . -profile test_realistic,docker
+nextflow run . -profile test_realistic,docker --outdir results_test
 
 # Enable debug output
-nextflow run . -profile test,docker -with-trace -with-report
+nextflow run . -profile test,docker --outdir results_test -with-trace -with-report
 
 # Check work directory
 ls work/*/*
@@ -1236,7 +1236,7 @@ git diff tests/
 **Enable debug mode**:
 
 ```bash
-nextflow run . -profile test,docker -with-trace -with-report -with-timeline
+nextflow run . -profile test,docker --outdir results_test -with-trace -with-report -with-timeline
 ```
 
 **Check process outputs**:
@@ -1283,7 +1283,7 @@ ch_input
 - [Workflow Patterns](workflow-patterns.md) - Channel operations and patterns
 - [Testing](testing.md) - Testing framework and coverage
 - [Code Quality](code-quality.md) - Best practices and quality standards
-- [.github/CONTRIBUTING.md](../../.github/CONTRIBUTING.md) - Official contribution guidelines
+- [CONTRIBUTING.md](../CONTRIBUTING.md) - Official contribution guidelines
 
 ## References
 

@@ -1,6 +1,6 @@
 # Development Documentation
 
-This directory contains comprehensive technical documentation for taxbencher developers.
+Technical documentation for developers of taxbencher.
 
 ## Quick Navigation
 
@@ -15,11 +15,8 @@ This directory contains comprehensive technical documentation for taxbencher dev
 
 ### Reports
 
-- [Audit 2026-10](../reports/audit-2026-10.md) - Latest code & functionality audit (findings, gap analysis, SWOT)
-- [Code Quality Report](../reports/code-quality.md) - Earlier quality assessment
-- [Test Coverage Report](../reports/test-coverage.md) - Detailed test analysis
-- [Validation Report](../reports/validation.md) - Validation infrastructure overview
-- [Test Improvements Summary](../reports/test-improvements.md) - Historical improvements
+- [Audit 2026-12](../reports/audit-2026-12.md) - Latest audit, with the status of its findings
+- [All reports](../reports/README.md) - October 2026 audit and superseded reports
 
 ### User Documentation
 

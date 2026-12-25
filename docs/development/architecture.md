@@ -312,7 +312,7 @@ taxbencher/
 │
 ├── bin/                                 # Executable scripts
 │   ├── taxpasta_to_bioboxes.py          # CAMI format conversion
-│   ├── comparative_analysis.py          # Classifier comparison (stub)
+│   ├── comparative_analysis.py          # Classifier comparison
 │   ├── validate_taxpasta.py             # Taxpasta validation
 │   ├── validate_bioboxes.py             # Bioboxes validation
 │   └── fix_gold_standard.py             # Gold standard auto-fixer
@@ -613,23 +613,7 @@ biocontainer, which already ships pandas and taxopy.
 **Trade-offs**:
 
 - **Pro**: Reproducible, flexible, no custom Dockerfiles
-- **Con**: Requires internet, slower first run, Wave dependency
-
-### Why Stub Tests?
-
-**Decision**: Use stub tests for OPAL_PER_SAMPLE and COMPARATIVE_ANALYSIS.
-
-**Rationale**:
-
-1. **OPAL limitations**: Version 1.0.13 fails with minimal test data
-2. **Test infrastructure**: Validates structure without running full OPAL
-3. **CI/CD**: Fast tests for structure validation
-
-**Trade-offs**:
-
-- **Pro**: Fast, reliable, no OPAL bugs
-- **Con**: Doesn't test actual functionality
-- **Mitigation**: Use test_realistic profile for functional validation
+- **Con**: The images are pulled from the Seqera community registry. The `wave` profile is not needed
 
 ## See Also
 

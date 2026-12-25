@@ -22,9 +22,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `tests/results.nf.test` compares OPAL metrics with values calculated without OPAL, and tests `--opal_ranks`,
   `--include_unclassified` and profiler names in raw input. Module tests of failing tasks now check the reason.
 
+- `validate_taxpasta.py --count-column` checks one sample of a table with one column per sample.
+
 ### Changed
 
 - Version bumped to 1.6.0dev after the 1.5.0 release.
+- `validate_profiler_format.py` checks the column layouts read by taxpasta 0.7.0 instead of file extensions. It rejected
+  valid ganon, MEGAN6, DIAMOND and KMCP files. It also reads gzipped files and `metaphlan*` names.
+- `validate_taxpasta.py` reads tables in the same way as the converter and therefore needs pandas.
+- `--opal_filter` must be below 100, since OPAL cannot evaluate empty profiles.
+- Script versions raised: `comparative_analysis.py` 2.2.0, `summarise_benchmark.py` 1.2.0, `taxpasta_to_bioboxes.py` 2.2.0,
+  `validate_bioboxes.py` 2.1.0, `taxbencher_taxonomy.py` 1.1.0.
+- Documentation corrected: accepted raw files, taxprofiler tables, example samplesheets, container and platform notes.
+  `docs/local_testing.md` was merged into `docs/development/testing.md`; reports before October 2026 are marked as superseded.
+  `tests/python/test_docs.py` checks examples, links and parameters.
+- The mOTUs test file has the three comment lines of real mOTUs output; taxpasta had skipped two of its three taxa.
 - The samplesheet `classifier` value may only contain letters, digits, `.`, `_` and `-`. For raw profiler
   output, the name is matched to a taxpasta profiler without regard to case, and names starting with
   `metaphlan` (e.g. `MetaPhlAn4`) are run as `metaphlan`.
@@ -43,7 +55,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   IDs that are not in the taxonomy. Previously this gave only a log message.
 - CI: `confirm-pass` fails when the search for tests fails, instead of passing without tests, and is also reported for
   documentation-only changes; conda is tested on pull requests to `dev`; the unit tests of `comparative_analysis.py`
-  are no longer skipped; the test and lint workflows have a read-only token. The outdated
+  are no longer skipped; a test job fails when a dependency is missing; changes of scripts, configuration, schemas and
+  test data run all tests; the test and lint workflows have a read-only token. The outdated
   copies of two bot workflows (fix linting, comment on a pull request) were removed.
 - `fix_gold_standard.py` writes a blank line between the sample blocks of a multi-sample file, no longer after the last.
 
@@ -85,7 +98,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The per-taxon table (`*_diff_taxa.tsv`) listed correct predictions as false positives at ranks for which the gold
   standard has no entries. These ranks are now left out, as in OPAL, and named in the report and the log.
 - For cumulative (MetaPhlAn) profiles, an unresolved top-level taxon was left out of the denominator, so that a taxon of
-  40 % was reported as 100 %. Without an `id_lineage` column, the abundance of such taxa is an estimate (lower bound),
+  40 % was reported as 100 %. Without an `id_lineage` column, the abundance of such taxa is an estimate, usually a lower bound,
   and the log gives the possible range. Profiles in which a taxon has no listed superkingdom are now also relative to the sum
   of their outermost taxa, instead of the sum of all values.
 - For cumulative profiles, a taxon that NCBI has merged into its own, also listed, ancestor was counted twice. It is

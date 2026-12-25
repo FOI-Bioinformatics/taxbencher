@@ -1,5 +1,8 @@
 # taxbencher Validation & Test Coverage Report
 
+> **Superseded.** This report describes the state of its date and is kept as a record. Its results and recommendations are
+> outdated; see the [December 2026 audit](audit-2026-12.md).
+
 **Date**: 2025-10-11
 **Pipeline Version**: 1.0.0dev
 **Status**: ⚠️ Functional with Documented Limitations
@@ -8,7 +11,7 @@
 
 The taxbencher pipeline is functional for production use with all profiles including full Docker support via Seqera Wave containers. Test coverage is **100% compatible** across docker, conda, and singularity profiles.
 
-> **See [TEST_COVERAGE_REPORT.md](TEST_COVERAGE_REPORT.md) for detailed honest assessment**
+> **See [TEST_COVERAGE_REPORT.md](test-coverage.md) for detailed honest assessment**
 
 ### Key Achievements
 
@@ -39,7 +42,7 @@ The taxbencher pipeline is functional for production use with all profiles inclu
 | Bioboxes format      | Python validation | ✅ Working | ✅ Working | `bin/validate_bioboxes.py`                       |
 | Conversion script    | Direct testing    | ❌ Docker  | ✅ Conda   | Requires pandas+ete3                             |
 
-**Overall**: 100% profile compatibility - All modules work with docker, conda, and singularity profiles. See [TEST_COVERAGE_REPORT.md](TEST_COVERAGE_REPORT.md) for detailed breakdown.
+**Overall**: 100% profile compatibility - All modules work with docker, conda, and singularity profiles. See [TEST_COVERAGE_REPORT.md](test-coverage.md) for detailed breakdown.
 
 ## Validation Tools
 

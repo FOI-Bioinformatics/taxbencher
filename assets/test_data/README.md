@@ -37,3 +37,9 @@ python3 bin/fix_gold_standard.py -i assets/test_data/truth/truth_test1.tsv \
 `bin/regenerate_test_fixtures.sh` runs this for all gold standards and also
 rebuilds the module test fixtures under `modules/local/*/testdata/` (converted
 profiles and OPAL results).
+
+## Known mislabelled taxon
+
+The raw test files and the reduced taxdump name taxonomy ID 272631 _Burkholderia pseudomallei_ K96243. In the NCBI taxonomy,
+272631 is _Mycobacterium leprae_ TN and _B. pseudomallei_ K96243 is 272560. The name was kept, because the reduced taxdump,
+the gold standards and the expected values of the tests depend on it. The files agree with each other, so the tests are valid.

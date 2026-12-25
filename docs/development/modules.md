@@ -41,7 +41,7 @@ their `meta.yml` files and in [docs/output.md](../output.md); the sections below
 
 ### Overview
 
-Converts raw profiler outputs to standardized taxpasta TSV format. Automatically triggered for non-.tsv/.txt file extensions.
+Converts raw profiler outputs to standardized taxpasta TSV format. Used for files that are not taxpasta tables, judged by extension and header.
 
 **Location**: `modules/local/taxpasta_standardise/`
 
@@ -488,7 +488,7 @@ if [ "$status" -ne 0 ]; then
     echo "Common issues:"
     echo "  1. Incompatible formats"
     echo "  2. Missing taxonomy ranks"
-    echo "  3. OPAL 1.0.13 bug with minimal datasets"
+    echo "  3. A profile that the plotting code of OPAL 1.0.13 cannot handle"
     if grep -qF "'F1 score'] not in index" opal.log; then
         echo "Cause: no true positives in any profile at any rank"
     fi
@@ -548,140 +548,38 @@ withName: 'OPAL_PER_SAMPLE' {
 
 **Test cases**:
 
-- Stub run (passes)
-- Functional tests with minimal data (may fail due to OPAL bugs - expected)
-- Use `test_realistic` profile for functional validation
-
-**Known**: Functional tests expected to fail with minimal test data due to OPAL 1.0.13 limitations.
+- Single and several classifiers with realistic profiles, optional arguments, and stub runs
+- Failures: empty gold standard, empty prediction, no taxon in common, and an unknown option
 
 ---
 
 ## COMPARATIVE_ANALYSIS
 
-### Overview
+Compares the classifiers of one sample. The comparison is descriptive, without significance tests, because there is one
+profile per classifier.
 
-Performs statistical and visual comparison of classifiers within a biological sample.
+**Location**: `modules/local/comparative_analysis/`, script `bin/comparative_analysis.py`
 
-**Location**: `modules/local/comparative_analysis/`
-
-**Status**: ⚠️ Infrastructure complete, statistical features planned
-
-**Container**: Seqera Wave (scipy stack)
-
-- Dependencies: pandas, scikit-learn, plotly, scipy, statsmodels, numpy, kaleido
-
-### Inputs
-
-```groovy
-input:
-tuple val(meta), path(opal_dir)
-path gold_standard
-```
-
-**Meta map structure**:
-
-```groovy
-meta = [
-    id: 'sample1',
-    sample_id: 'sample1',
-    labels: 'sample1_kraken2,sample1_metaphlan',
-    num_classifiers: 2
-]
-```
+**Container**: image built from `environment.yml` and stored at community.wave.seqera.io (pandas, scikit-learn, plotly)
 
 **Inputs**:
 
-- `opal_dir`: OPAL results directory for this sample
-- `gold_standard`: Gold standard bioboxes for differential analysis
+- `[ meta, opal_dir, bioboxes ]`: the OPAL results of the sample and its converted profiles, in the order of `meta.labels`
+  (or `[]`)
+- `gold_standard`: the gold standard file
 
-### Outputs
+**Outputs** (described in [output](../output.md)):
 
-```groovy
-output:
-tuple val(meta), path("*_pca.html")       , emit: pca          , optional: true
-tuple val(meta), path("*_diff_taxa.tsv")  , emit: diff_taxa    , optional: true
-tuple val(meta), path("*_comparison.html"), emit: comparison   , optional: true
-path "versions.yml"                       , emit: versions
-```
+| Channel             | File                 | Content                                   |
+| ------------------- | -------------------- | ----------------------------------------- |
+| `metrics_wide`      | `*_metrics_wide.tsv` | OPAL metrics, one column per metric       |
+| `pca_plot`          | `*_pca.html`         | PCA of the classifiers                    |
+| `diff_taxa`         | `*_diff_taxa.tsv`    | Expected and observed abundance per taxon |
+| `comparison_report` | `*_comparison.html`  | Report of the sample                      |
+| `multiqc`           | `*_mqc.tsv`          | Table for the MultiQC report              |
 
-**Output files**:
-
-- `{sample_id}_pca.html` - PCA plot of classifiers
-- `{sample_id}_diff_taxa.tsv` - Taxa significantly different from gold standard
-- `{sample_id}_comparison.html` - Comprehensive comparison report
-
-### Implementation Details
-
-**Current Status**: Stub implementation
-
-**Python script**: `bin/comparative_analysis.py` (infrastructure complete)
-
-**Planned Features**:
-
-1. **PCA Analysis**: Plot classifiers in PC space based on performance metrics
-2. **Statistical Testing**: Chi-square or similar tests for differential abundance
-3. **Interactive Visualizations**: Plotly-based HTML reports
-4. **Jaccard Similarity**: Heatmap of classifier agreement
-5. **Top Misclassifications**: Identify commonly misclassified taxa
-
-**Dependencies Available**:
-
-- pandas: Data manipulation
-- scikit-learn: PCA and machine learning
-- plotly: Interactive visualizations
-- scipy: Statistical tests
-- statsmodels: Advanced statistical modeling
-- numpy: Numerical operations
-- kaleido: Static image export
-
-### Stub Implementation
-
-**Current**:
-
-```bash
-touch ${prefix}_pca.html
-touch ${prefix}_diff_taxa.tsv
-touch ${prefix}_comparison.html
-```
-
-**Purpose**: Validates process structure and output channels for testing.
-
-### Roadmap
-
-**High Priority**:
-
-1. PCA visualization from OPAL metrics
-2. Basic comparison tables
-3. HTML report generation
-
-**Medium Priority**: 4. Statistical testing for differential abundance 5. Jaccard similarity heatmaps 6. Interactive plots
-
-**Low Priority**: 7. Advanced visualizations 8. Custom metric calculations 9. Export options
-
-### Configuration
-
-In `conf/modules.config`:
-
-```groovy
-withName: 'COMPARATIVE_ANALYSIS' {
-    ext.args = ''
-    publishDir = [
-        path: { "${params.outdir}/comparative_analysis/${meta.id}" },
-        mode: params.publish_dir_mode,
-        saveAs: { filename -> filename.equals('versions.yml') ? null : filename }
-    ]
-}
-```
-
-### Testing
-
-**Location**: `modules/local/comparative_analysis/tests/main.nf.test`
-
-**Test cases**:
-
-- Stub run (passes)
-
-**Note**: Functional tests require implementation of analysis features.
+**Tests**: with and without profiles, a single classifier, empty OPAL results, and stub runs. The calculations are tested in
+`tests/python`.
 
 ---
 

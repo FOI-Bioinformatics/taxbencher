@@ -1,8 +1,14 @@
 # FOI-Bioinformatics/taxbencher: Documentation
 
-The FOI-Bioinformatics/taxbencher documentation is split into the following pages:
-
 - [Usage](usage.md)
-  - An overview of how the pipeline works, how to run it and a description of all of the different command-line flags.
+  - How to prepare the input and run the pipeline.
+- [Input formats](raw-inputs.md)
+  - Which files are accepted from which profiler, and how to use tables of nf-core/taxprofiler.
 - [Output](output.md)
-  - An overview of the different results produced by the pipeline and how to interpret them.
+  - The results produced by the pipeline and how to interpret them.
+- [Troubleshooting](troubleshooting.md) and [gold standard troubleshooting](troubleshooting-gold-standard.md)
+  - Common errors and how to correct them.
+- [Development](development/README.md)
+  - Architecture, modules and tests.
+- [Reports](reports/README.md)
+  - Code audits.

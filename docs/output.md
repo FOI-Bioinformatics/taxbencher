@@ -105,10 +105,10 @@ add up to 100:
 - **Clade abundances** (MetaPhlAn): a value includes those of the taxa below it, so only taxa without a listed ancestor
   are summed. An unresolved taxon counts in `unresolved_pct` only as far as its abundance is not part of a taxon in the
   profile; otherwise it is missing at the lower ranks only. This is known if the profile has the `id_lineage` column.
-  Without it, `unresolved_pct` is an estimate (lower bound):
+  Without it, `unresolved_pct` is an estimate, usually a lower bound:
   - The free part of the total (100 %) is what the taxa in the profile and taxonomy ID 0 leave. If taxonomy ID 0 is larger
     than what the taxa leave, it also holds rows without a taxonomy ID (common with MetaPhlAn 4) and is ignored here.
-  - If the unresolved values add up to the free part (equal values counted once or separately), all of it is unresolved.
+  - If the unresolved values add up to the free part (equal values counted once or separately), all of it is taken to be unresolved. This is the highest possible value.
   - Otherwise only an unresolved taxon with a larger value than every taxon in the profile is counted, because it cannot
     be part of one of them. This applies whatever taxonomy ID 0 holds.
 
@@ -141,17 +141,17 @@ together, and also to `unclassified_pct` with `--include_unclassified`. The conv
 
 OPAL runs once per biological sample (sample_id), evaluating all classifiers for that sample together. Each sample gets its own OPAL results directory.
 
-OPAL computes comprehensive benchmarking metrics for each classifier within the sample:
+OPAL computes these metrics for each classifier within the sample:
 
 #### Accuracy Metrics
 
-- **Precision** - Fraction of predicted taxa that are correct
-- **Recall** - Fraction of true taxa that were detected
+- **Purity** (precision) - Fraction of predicted taxa that are correct
+- **Completeness** (recall) - Fraction of true taxa that were detected
 - **F1 Score** - Harmonic mean of precision and recall
 
 #### Distance Metrics
 
-- **UniFrac** - Phylogenetic distance considering evolutionary relationships
+- **UniFrac** - Distance between the profiles on the taxonomic tree
 - **L1 Norm** - Manhattan distance between abundance profiles
 - **L2 Norm** - Euclidean distance
 - **Bray-Curtis** - Ecological dissimilarity index
@@ -227,9 +227,10 @@ the same ranks that OPAL evaluates. Predictions at other ranks are left out, and
 of the task name these ranks. Strain identifiers of the form `N.M` in CAMI gold standards are not NCBI taxonomy IDs, so profilers cannot
 report them and they are counted as `FN` at strain rank.
 
-The table and the TP/FP/FN counts in the report use the unfiltered, unnormalised profiles, whatever the values of
-`--opal_filter`, `--opal_normalize` and `--opal_ranks`. With these settings, the counts can therefore differ from
-those of OPAL.
+The table and the TP/FP/FN counts in the report use the unfiltered, unnormalised profiles. With `--opal_filter`, the counts
+can therefore differ from those of OPAL, and with `--opal_normalize` the abundances. `--opal_ranks` has no influence:
+it only sets the ranks of the ranking in OPAL's `results.html`, while `results.tsv`, the tables per sample and the
+benchmark summary cover all ranks of the gold standard.
 
 No p-values are reported: with a single profile per classifier there is no replication to test against, so
 the comparison is descriptive. Use `--diff-min-abs` (module `ext.args`) to restrict the table to larger
@@ -356,23 +357,9 @@ F1 score and L1 norm error across ranks.
 
 ## Interpreting Results
 
-### Good Classifier Performance
-
-A good taxonomic classifier shows:
-
-- **High precision** (>0.9) - Few false positives
-- **High recall** (>0.8) - Detects most true taxa
-- **Low UniFrac distance** (<0.2) - Phylogenetically accurate
-- **High F1 score** (>0.85) - Balanced accuracy
-
-### Comparing Classifiers
-
-Use OPAL HTML report to compare:
-
-1. **Overall metrics** - Which classifier has highest F1?
-2. **Rank-specific** - Does performance vary by taxonomic level?
-3. **Beta diversity** - Are all classifiers consistently wrong, or differently wrong?
-4. **Species-level accuracy** - Critical for applications needing strain resolution
+High completeness and purity and low L1 norm, Bray-Curtis and UniFrac values mean better agreement with the gold standard.
+There are no general thresholds: the values depend on the community, the taxonomic rank and the reference databases, so
+compare classifiers on the same samples and ranks.
 
 ### Common Issues
 
@@ -402,7 +389,7 @@ Before interpreting results, verify:
 3. Pipeline completed without errors
 4. Check `pipeline_info/execution_report.html` for warnings
 
-For validation tools, see [Local Testing documentation](local_testing.md#validation-scripts).
+See [helper scripts](usage.md#helper-scripts).
 
 ## Additional Resources
 

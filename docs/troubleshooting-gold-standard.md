@@ -1,13 +1,14 @@
 # Troubleshooting Gold Standard Files
 
-This guide helps you validate and fix gold standard files for taxbencher/OPAL evaluation.
+This guide describes how to check and repair gold standard files. The scripts are described under
+[helper scripts](usage.md#helper-scripts); they need a clone of the repository, and the repair script needs taxopy.
 
 ## Quick Validation
 
 Always validate your gold standard file before running the pipeline:
 
 ```bash
-python3 bin/validate_bioboxes.py gold_standard.bioboxes
+python3 bin/validate_bioboxes.py --strict gold_standard.bioboxes
 ```
 
 ## Common Issues and Fixes
@@ -78,14 +79,16 @@ python3 bin/fix_gold_standard.py -i truth_species.tsv -o gold_standard.bioboxes 
   -s my_sample --taxdump taxdump.tar.gz --fill-higher-ranks
 ```
 
-The input may be a plain `TAXID<TAB>RANK<TAB>PERCENTAGE` table with the four `@` header lines.
+The input may be a plain `TAXID<TAB>RANK<TAB>PERCENTAGE` table with the four `@` header lines
+([example](usage.md#gold-standard-format)).
 
 ### Issue 2d: Sample ID does not match the samplesheet
 
 OPAL matches predictions to the gold standard by `@SampleID` and silently skips profiles without a match.
 The pipeline therefore refuses to start when a `sample_id` from the samplesheet has no `@SampleID` block in the
 gold standard. Multi-sample gold standards (several `@SampleID` blocks in one file, separated by their own
-header lines) are supported; validate them with `validate_bioboxes.py --sample-id <id> ...`.
+header lines) are supported. Check them with `validate_bioboxes.py --strict --sample-id <id> <file>`, with one
+`--sample-id` per sample.
 
 ### Issue 2e: Merged or unknown taxonomy IDs
 
@@ -116,8 +119,11 @@ taxdump. To run the check outside the pipeline, extract the archive first:
 
 ```bash
 python3 bin/taxbencher_taxonomy.py extract taxdump.tar.gz taxdump
-python3 bin/validate_bioboxes.py gold_standard.bioboxes --taxdump taxdump
+python3 bin/validate_bioboxes.py --strict gold_standard.bioboxes --taxdump taxdump
 ```
+
+If a rank sums to more than 100 % after the repair, add `--renormalise` to the command (see
+[CAMI gold standards](#cami-gold-standards)).
 
 The check applies to gold standards with an `@TaxonomyID` starting with `NCBI`, and only when the pipeline
 prepares a taxdump (see [usage](usage.md#taxonomy-database---taxdump)).
@@ -132,6 +138,25 @@ they are an error.
 remain, and the validator reports them as a warning. With `--fill-higher-ranks` their abundance is added to the higher
 ranks, unless an ancestor is listed. With `--renormalise` the strain rank of such a sample is not rescaled. As for all
 rows, zero abundances and columns such as `_CAMI_GENOMEID` are not written.
+
+### CAMI gold standards
+
+Two files distributed with OPAL were tested: CAMI I high complexity (`gs_cami_i_hc`) and CAMI II mouse gut
+(`gs_cami_ii_mg`, 64 samples). Both are accepted, but with a current NCBI taxdump they contain merged taxonomy IDs and need
+the repair of issue 2e.
+
+For CAMI II mouse gut, `--renormalise` is also needed. Some taxa have been reclassified since 2017, and in 3 of the 64
+samples the lineages of the current taxonomy give sums of 101 to 104 % at phylum rank:
+
+```bash
+python3 bin/fix_gold_standard.py -i gs_cami_ii_mg.profile -o gold_standard.bioboxes \
+  --taxdump taxdump.tar.gz --renormalise
+```
+
+The strain rank is not rescaled in these samples, because it has identifiers of the form `N.M`.
+
+OPAL's HMP example (`gs_hmp_mc`) is rejected: in four rows, `TAXID` differs from the last element of `TAXPATH`, so it is
+not clear which taxon is meant.
 
 ### Issue 3: Missing Required Headers
 
@@ -157,7 +182,7 @@ IDs as NCBI IDs.
 
 ```bash
 # 1. Validate your gold standard
-python3 bin/validate_bioboxes.py gold_standard.bioboxes
+python3 bin/validate_bioboxes.py --strict gold_standard.bioboxes
 
 # 2. If validation fails, fix the file
 python3 bin/fix_gold_standard.py \
@@ -166,7 +191,7 @@ python3 bin/fix_gold_standard.py \
   -s my_sample
 
 # 3. Validate the fixed file
-python3 bin/validate_bioboxes.py gold_standard_fixed.bioboxes
+python3 bin/validate_bioboxes.py --strict gold_standard_fixed.bioboxes
 
 # 4. Run the pipeline with the fixed file
 nextflow run . \
@@ -178,9 +203,9 @@ nextflow run . \
 
 ## Validator Features
 
-The enhanced `validate_bioboxes.py` script checks:
+`validate_bioboxes.py` checks:
 
-✓ **Critical Issues (will cause OPAL to fail):**
+**Structure (errors; most of them stop OPAL):**
 
 - Missing required headers (@SampleID, @Version, @Ranks)
 - Missing required columns (TAXID, RANK, TAXPATH, PERCENTAGE)
@@ -188,17 +213,17 @@ The enhanced `validate_bioboxes.py` script checks:
 - Evaluated samples (`--sample-id`, by default all) without an abundance above zero at the ranks of `--opal-ranks`
 - Unsupported ranks in data (root, no rank, unknown, cellular root, domain, kingdom, subspecies)
 
-✓ **Data Quality Issues:**
+**Values:**
 
 - Invalid TAXIDs (non-integer or non-positive)
 - Invalid percentages (out of range 0-100)
-- Percentages not summing to ~100%
+- Abundance sums per rank: above 100 % (error)
 - Duplicate TAXID entries
 - TAXPATH format validation
 - TAXPATHSN/TAXPATH element count matching (warning)
 - Missing @TaxonomyID (warning)
 
-✓ **Statistics:**
+**Statistics:**
 
 - Total data rows
 - Unique TAXIDs
@@ -215,9 +240,9 @@ The enhanced `validate_bioboxes.py` script checks:
 @Ranks:superkingdom|phylum|class|order|family|genus|species|strain
 @TaxonomyID:NCBI
 @@TAXID	RANK	TAXPATH	TAXPATHSN	PERCENTAGE
-2	superkingdom	1|131567|2	root|cellular organisms|Bacteria	50.0
-1224	phylum	1|131567|2|1224	root|cellular organisms|Bacteria|Pseudomonadota	30.0
-1236	class	1|131567|2|1224|1236	root|cellular organisms|Bacteria|Pseudomonadota|Gammaproteobacteria	20.0
+2	superkingdom	2	Bacteria	100.0
+1224	phylum	2|1224	Bacteria|Pseudomonadota	100.0
+1236	class	2|1224|1236	Bacteria|Pseudomonadota|Gammaproteobacteria	100.0
 ```
 
 Output:
@@ -246,25 +271,14 @@ Output:
 ✗ INVALID: File has format issues
 ```
 
-## Integration with Pipeline
+## Check before a run
 
-The validator can be run as a pre-flight check before launching the pipeline:
+The pipeline makes the same check at the start. To check first, use `--strict`, since the script otherwise exits with
+status 0 also for invalid files:
 
 ```bash
-#!/bin/bash
-# validate_and_run.sh
-
-GOLD_STANDARD="gold_standard.bioboxes"
-
-# Validate first
-if python3 bin/validate_bioboxes.py "$GOLD_STANDARD"; then
-    echo "✓ Validation passed, running pipeline..."
-    nextflow run . --gold_standard "$GOLD_STANDARD" --input samplesheet.csv -profile docker
-else
-    echo "✗ Validation failed. Please fix the gold standard file first."
-    echo "Hint: Use bin/fix_gold_standard.py to automatically fix common issues"
-    exit 1
-fi
+python3 bin/validate_bioboxes.py --strict gold_standard.bioboxes &&
+  nextflow run . --gold_standard gold_standard.bioboxes --input samplesheet.csv --outdir results -profile docker
 ```
 
 ## Reference
