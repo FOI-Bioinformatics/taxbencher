@@ -36,13 +36,16 @@ process TAXPASTA_STANDARDISE {
         exit 1
     fi
 
-    # Run taxpasta standardisation with error handling
-    if ! taxpasta standardise \\
+    # Run taxpasta standardisation and keep its exit status, so that retries work
+    status=0
+    taxpasta standardise \\
         --profiler ${profiler} \\
         --output ${prefix}.taxpasta.tsv \\
         $args \\
-        $profiler_output 2>&1 | tee taxpasta.log; then
-
+        $profiler_output 2>&1 | tee taxpasta.log || status=\$?
+    if [ "\$status" -ne 0 ]; then
+        # the log goes first: Nextflow reports only the last lines of the error output
+        cat taxpasta.log >&2
         echo "" >&2
         echo "ERROR: taxpasta standardisation failed for ${meta.id}" >&2
         echo "Classifier: ${meta.classifier}" >&2
@@ -54,8 +57,7 @@ process TAXPASTA_STANDARDISE {
         echo "  3. Malformed input file (missing columns, wrong delimiter)" >&2
         echo "" >&2
         echo "See taxpasta.log for detailed error messages" >&2
-        cat taxpasta.log >&2
-        exit 1
+        exit \$status
     fi
 
     # Verify output was created

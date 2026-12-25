@@ -39,6 +39,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- A failing `taxpasta`, `taxpasta_to_bioboxes.py`, `opal.py` or `validate_bioboxes.py` was reported with exit
+  status 1, so that an out-of-memory kill (137) was not retried with more memory. The tasks now exit with the
+  status of the tool.
+- `OPAL_PER_SAMPLE` now explains the OPAL 1.0.13 error `"['F1 score'] not in index"`: no profile has a true
+  positive at any rank. The unused `meta.filter`, `meta.normalize` and `meta.rank` were removed; OPAL options are
+  set with `--opal_*` parameters or `ext.args`.
 - The classifier ranking compared means over different samples, so that a classifier evaluated only on an easy
   sample could rank above a better one. It is now computed on the samples in which every classifier has results,
   and `benchmark_ranking.tsv` has the new columns `n_samples_ranked` and `comparable`.

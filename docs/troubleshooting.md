@@ -210,6 +210,13 @@ python3 bin/fix_gold_standard.py \
 
 For prediction files, this should be handled automatically by `taxpasta_to_bioboxes.py`, but if it persists, check that your profiler outputs are correctly formatted.
 
+### "['F1 score'] not in index"
+
+**Cause:** No profile has a true positive at any rank, a case that OPAL 1.0.13 cannot report.
+
+**Solution:** Check that the gold standard belongs to the sample, and that the gold standard and the profiles use
+the same taxonomy version (`--taxdump`).
+
 ### OPAL HTML Generation Fails
 
 **Symptom:**

@@ -242,4 +242,28 @@ nextflow_process {
         }
 
     }
+
+    test("taxpasta to bioboxes - exit status of the tool is kept") {
+
+        config "./unknown_option.config"
+
+        when {
+            process {
+                """
+                input[0] = [
+                    [ id: 'test_status', sample_id: 'test_status', classifier: 'kraken2' ],
+                    file('${moduleDir}/testdata/test_taxpasta.tsv', checkIfExists: true)
+                ]
+                input[1] = PREPARE_TAXDUMP.out.taxdump
+                """
+            }
+        }
+
+        then {
+            // the tool exits with 2 for an unknown option
+            // (process.exitStatus is the status of the run, not of the task)
+            assert (process.stdout + process.stderr).join('\n').contains('terminated with an error exit status (2)')
+        }
+
+    }
 }

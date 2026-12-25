@@ -31,12 +31,15 @@ process VALIDATE_GOLD_STANDARD {
     # Validate the CAMI profiling format (per-rank sums, TAXPATH structure, required headers)
     # and make sure every sample of the samplesheet has a gold standard block.
     # With a taxdump, merged taxonomy IDs are errors and unknown ones are warnings.
-    if ! validate_bioboxes.py --strict ${sample_args} ${taxdump_arg} ${args} ${gold_standard} > ${prefix}_validation.txt 2>&1; then
+    # The exit status of the validator is kept (1 for an invalid file, 137 after an out-of-memory kill).
+    status=0
+    validate_bioboxes.py --strict ${sample_args} ${taxdump_arg} ${args} ${gold_standard} > ${prefix}_validation.txt 2>&1 || status=\$?
+    if [ "\$status" -ne 0 ]; then
         echo "ERROR: gold standard ${gold_standard} failed validation:" >&2
         cat ${prefix}_validation.txt >&2
         echo "" >&2
         echo "See docs/troubleshooting-gold-standard.md; bin/fix_gold_standard.py can repair most issues." >&2
-        exit 1
+        exit \$status
     fi
     echo "[VALIDATE_GOLD_STANDARD] ${gold_standard} is a valid CAMI profile for sample(s): ${ids.join(', ')}" >&2
     """

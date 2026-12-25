@@ -38,11 +38,6 @@ process OPAL_PER_SAMPLE {
     def labels = label_list.join(',')
     def label_arg = "-l \"${labels}\""
 
-    // Optional filtering, normalisation and rank range (also settable via ext.args)
-    def filter_arg = meta.filter ? "-f ${meta.filter}" : ''
-    def normalize_arg = meta.normalize ? '-n' : ''
-    def rank_arg = meta.rank ? "-r ${meta.rank}" : ''
-
     """
     # Give matplotlib a writable cache directory: with a read-only HOME it prints a warning
     # on every call (including 'opal.py --version'), which would corrupt the reported version string.
@@ -81,16 +76,18 @@ process OPAL_PER_SAMPLE {
     # Create output directory explicitly
     mkdir -p ${prefix}
 
-    # Run OPAL evaluation with error handling
-    if ! opal.py \\
+    # Run OPAL evaluation and keep its exit status, so that the retry rules of conf/base.config
+    # apply (e.g. 137 after an out-of-memory kill)
+    status=0
+    opal.py \\
         -g ${gold_standard} \\
         -o ${prefix} \\
         ${label_arg} \\
-        ${filter_arg} \\
-        ${normalize_arg} \\
-        ${rank_arg} \\
         ${args} \\
-        ${pred_files.join(' ')} 2>&1 | tee opal.log; then
+        ${pred_files.join(' ')} 2>&1 | tee opal.log || status=\$?
+    if [ "\$status" -ne 0 ]; then
+        # the log goes first: Nextflow reports only the last lines of the error output
+        cat opal.log >&2
         echo "" >&2
         echo "ERROR: OPAL evaluation failed for ${meta.id}" >&2
         echo "Gold standard: ${gold_standard}" >&2
@@ -102,8 +99,13 @@ process OPAL_PER_SAMPLE {
         echo "  3. OPAL 1.0.13 bug with minimal datasets (<100 taxa)" >&2
         echo "" >&2
         echo "See opal.log for detailed error messages" >&2
-        cat opal.log >&2
-        exit 1
+        if grep -qF "'F1 score'] not in index" opal.log; then
+            echo "" >&2
+            echo "Cause: no true positives in any profile at any rank (OPAL 1.0.13 cannot report this case)." >&2
+            echo "Usual causes: the gold standard and the profiles use different taxonomy versions," >&2
+            echo "or the gold standard belongs to another sample." >&2
+        fi
+        exit \$status
     fi
 
     # Verify OPAL created expected outputs

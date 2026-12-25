@@ -130,16 +130,13 @@ nextflow_process {
 
     test("opal_per_sample - with optional parameters - realistic") {
 
+        config "./optional_args.config"
+
         when {
             process {
                 """
                 input[0] = [
-                    [
-                        id: 'sample1',
-                        filter: 0.01,
-                        normalize: true,
-                        rank: 'species'
-                    ],
+                    [ id: 'sample1' ],
                     file('${moduleDir}/testdata/gold_standard_realistic.bioboxes', checkIfExists: true),
                     [
                         file('${moduleDir}/testdata/prediction_realistic1.bioboxes', checkIfExists: true),
@@ -231,6 +228,58 @@ nextflow_process {
 
         then {
             assert process.failed
+        }
+
+    }
+
+    test("opal_per_sample - no shared taxa explains the failure") {
+
+        when {
+            process {
+                """
+                input[0] = [
+                    [ id: 'disjoint' ],
+                    file('${moduleDir}/testdata/disjoint_gold_standard.bioboxes', checkIfExists: true),
+                    [
+                        file('${moduleDir}/testdata/disjoint_prediction.bioboxes', checkIfExists: true)
+                    ]
+                ]
+                """
+            }
+        }
+
+        then {
+            assertAll(
+                { assert process.failed },
+                // Nextflow also prints the task script, so only look at what the task wrote to stderr
+                { assert (process.stdout + process.stderr).join('\n').split('Command error:')[1].contains('no true positives') }
+            )
+        }
+
+    }
+
+    test("opal_per_sample - exit status of the tool is kept") {
+
+        config "./unknown_option.config"
+
+        when {
+            process {
+                """
+                input[0] = [
+                    [ id: 'sample1' ],
+                    file('${moduleDir}/testdata/gold_standard_realistic.bioboxes', checkIfExists: true),
+                    [
+                        file('${moduleDir}/testdata/prediction_realistic1.bioboxes', checkIfExists: true)
+                    ]
+                ]
+                """
+            }
+        }
+
+        then {
+            // opal.py exits with 2 for an unknown option
+            // (process.exitStatus is the status of the run, not of the task)
+            assert (process.stdout + process.stderr).join('\n').contains('terminated with an error exit status (2)')
         }
 
     }

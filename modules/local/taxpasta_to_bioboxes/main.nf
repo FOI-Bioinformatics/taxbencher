@@ -58,8 +58,9 @@ process TAXPASTA_TO_BIOBOXES {
 
     echo "[TAXPASTA_TO_BIOBOXES] ${meta.id}: classifier=${meta.classifier ?: 'n/a'} abundance_mode=${abundance_mode} taxonomy=${taxdump_dir && taxonomy_db == 'NCBI' ? taxdump_dir : 'lineage columns (or download of the current NCBI taxdump)'}" >&2
 
-    # Run conversion with error handling
-    if ! taxpasta_to_bioboxes.py \\
+    # Run conversion and keep its exit status, so that retries work
+    status=0
+    taxpasta_to_bioboxes.py \\
         -i ${taxpasta_tsv} \\
         -o ${prefix}.bioboxes \\
         -s ${sample_id} \\
@@ -70,11 +71,12 @@ process TAXPASTA_TO_BIOBOXES {
         --label ${prefix} \\
         --qc-output ${prefix}_conversion_qc.tsv \\
         ${taxdump_arg} \\
-        ${args}; then
+        ${args} || status=\$?
+    if [ "\$status" -ne 0 ]; then
         echo "ERROR: Conversion from taxpasta to bioboxes failed for ${meta.id}" >&2
         echo "Input: ${taxpasta_tsv}" >&2
         echo "Taxonomy DB: ${taxonomy_db}" >&2
-        exit 1
+        exit \$status
     fi
 
     # Verify output was created, is not empty and contains data rows

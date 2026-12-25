@@ -119,13 +119,15 @@ if ! echo "$SUPPORTED_PROFILERS" | grep -qw "${meta.classifier}"; then
     exit 1
 fi
 
-# Run taxpasta with error handling
-if ! taxpasta standardise \
+# Run taxpasta and keep its exit status
+status=0
+taxpasta standardise \
     --profiler ${meta.classifier} \
     --output ${prefix}.taxpasta.tsv \
-    $profiler_output; then
+    $profiler_output 2>&1 | tee taxpasta.log || status=$?
+if [ "$status" -ne 0 ]; then
     echo "ERROR: taxpasta standardisation failed"
-    exit 1
+    exit $status  # the tool's own status, so that retries work
 fi
 
 # Verify output
@@ -294,16 +296,18 @@ if [ ! -s ${taxpasta_tsv} ]; then
     exit 1
 fi
 
-# Run conversion with error handling
-if ! taxpasta_to_bioboxes.py \
+# Run conversion and keep its exit status
+status=0
+taxpasta_to_bioboxes.py \
     -i ${taxpasta_tsv} \
     -o ${prefix}.bioboxes \
     -s ${sample_id} \
     -r "${ranks}" \
     -d ${taxonomy_db} \
-    --version-bioboxes ${version_bioboxes}; then
+    --version-bioboxes ${version_bioboxes} || status=$?
+if [ "$status" -ne 0 ]; then
     echo "ERROR: Conversion failed"
-    exit 1
+    exit $status
 fi
 
 # Verify output
@@ -470,18 +474,24 @@ fi
 # Create output directory explicitly
 mkdir -p ${prefix}
 
-# Run OPAL with error handling
-if ! opal.py \
+# Run OPAL and keep its exit status (needs 'pipefail', set by process.shell)
+status=0
+opal.py \
     -g ${gold_standard} \
     -o ${prefix} \
     ${label_arg} \
-    ${predictions}; then
+    ${predictions} 2>&1 | tee opal.log || status=$?
+if [ "$status" -ne 0 ]; then
+    cat opal.log >&2
     echo "ERROR: OPAL evaluation failed"
     echo "Common issues:"
     echo "  1. Incompatible formats"
     echo "  2. Missing taxonomy ranks"
     echo "  3. OPAL 1.0.13 bug with minimal datasets"
-    exit 1
+    if grep -qF "'F1 score'] not in index" opal.log; then
+        echo "Cause: no true positives in any profile at any rank"
+    fi
+    exit $status
 fi
 
 # Verify OPAL created expected outputs

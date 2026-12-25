@@ -21,9 +21,9 @@ input:
         type: map
         description: |
           Groovy Map with the sample id and the evaluation options
-          e.g. `[ id:'sample1', labels:'sample1_kraken2,sample1_metaphlan', filter:'1', normalize:true, rank:'species' ]`
-          `labels` is a comma separated list in the same order as the prediction files; `filter`, `normalize`
-          and `rank` are optional and map to the OPAL options -f, -n and -r.
+          e.g. `[ id:'sample1', labels:'sample1_kraken2,sample1_metaphlan' ]`
+          `labels` is a comma separated list in the same order as the prediction files; OPAL options such as
+          -f, -n and -r are given with `ext.args`.
     - gold_standard:
         type: file
         description: Gold standard CAMI profile of the sample (one @SampleID block matching meta.id)
@@ -40,9 +40,9 @@ output:
           type: map
           description: |
             Groovy Map with the sample id and the evaluation options
-            e.g. `[ id:'sample1', labels:'sample1_kraken2,sample1_metaphlan', filter:'1', normalize:true, rank:'species' ]`
-            `labels` is a comma separated list in the same order as the prediction files; `filter`, `normalize`
-            and `rank` are optional and map to the OPAL options -f, -n and -r.
+            e.g. `[ id:'sample1', labels:'sample1_kraken2,sample1_metaphlan' ]`
+            `labels` is a comma separated list in the same order as the prediction files; OPAL options such as
+            -f, -n and -r are given with `ext.args`.
       - "${task.ext.prefix ?: meta.id}":
           type: directory
           description: OPAL results directory (results.tsv, results.html, by_rank/, by_tool/, confusion.tsv, opal.log)

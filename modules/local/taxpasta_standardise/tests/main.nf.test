@@ -351,4 +351,27 @@ nextflow_process {
         }
 
     }
+
+    test("taxpasta standardise - exit status of the tool is kept") {
+
+        config "./unknown_option.config"
+
+        when {
+            process {
+                """
+                input[0] = [
+                    [ id: 'test_status', classifier: 'kraken2', taxonomy_db: 'NCBI' ],
+                    file('${moduleDir}/testdata/test_kraken2.kreport', checkIfExists: true)
+                ]
+                """
+            }
+        }
+
+        then {
+            // the tool exits with 2 for an unknown option
+            // (process.exitStatus is the status of the run, not of the task)
+            assert (process.stdout + process.stderr).join('\n').contains('terminated with an error exit status (2)')
+        }
+
+    }
 }
