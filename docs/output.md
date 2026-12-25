@@ -204,7 +204,7 @@ and classifier, the full metrics table and a TP/FP/FN summary per classifier and
 
 - `benchmark_summary/`
   - `benchmark_summary.tsv` - Per classifier, rank and metric: `n_samples`, `n_missing`, `mean`, `median`, `sd`, `min`, `max` over all samples
-  - `benchmark_ranking.tsv` - Direction-aware rank of every classifier per metric at the summary rank (1 = best) and an overall mean rank; classifiers with missing values for a metric are ranked last for it
+  - `benchmark_ranking.tsv` - Direction-aware rank of every classifier per metric at the summary rank (1 = best) and an overall mean rank, computed on the samples that the classifiers have in common (columns below)
   - `benchmark_table_mqc.tsv`, `benchmark_f1_by_rank_mqc.tsv`, `benchmark_l1_by_rank_mqc.tsv` - MultiQC custom content
 
 </details>
@@ -217,7 +217,32 @@ be used to pool samples). If such a name appears more than once in a sample (e.g
 `variant`), its labels are kept apart instead and a warning is logged. `n_missing` counts samples in
 which OPAL reported no value (e.g. no prediction at that rank; a missing F1 score with a reported
 Completeness counts as 0). With one sample the summary equals that sample's values. If the summary rank is
-absent from the results, the lowest available rank is used. The ranking uses Completeness, Purity, F1 score, L1 norm error, Bray-Curtis distance, weighted UniFrac
+absent from the results, the lowest available rank is used.
+
+`benchmark_summary.tsv` and the MultiQC table and graphs use all samples, so their means may cover different
+samples for different classifiers. The ranking uses only the shared samples: those in which every classifier has
+results at the ranking rank. A classifier that lacks a value for a metric in a shared sample is ranked after all
+others for that metric and gets no mean, so that the reported means of a metric cover the same samples. The
+columns of `benchmark_ranking.tsv` are:
+
+| Column             | Content                                                                                      |
+| ------------------ | -------------------------------------------------------------------------------------------- |
+| `classifier`       | Pooled classifier name                                                                       |
+| `metric`           | Metric, or `Overall (mean rank)`                                                             |
+| `rank`             | Taxonomic rank of the ranking                                                                |
+| `mean`             | Mean over the ranked samples (empty if a value is missing); for the overall row, mean rank   |
+| `n_missing`        | Ranked samples without a value (summed over metrics for the overall row)                     |
+| `n_samples_ranked` | Samples behind the row: those the `mean` is taken over (0 if empty), shared samples overall  |
+| `comparable`       | `yes`: ranked on shared samples. `no`: there is none, so all samples are used (with warning) |
+| `rank_position`    | Position of the classifier, 1 = best                                                         |
+| `direction`        | Whether higher or lower values are better                                                    |
+
+With `comparable` = `no` the order should not be interpreted as a comparison: each classifier's means cover its
+own samples, and `n_samples_ranked` counts those. With one classifier the positions carry no information. Rows
+reported by label because a name is listed twice in a sample are specific to that sample, so a run with several
+samples then has no shared sample.
+
+The ranking uses Completeness, Purity, F1 score, L1 norm error, Bray-Curtis distance, weighted UniFrac
 error and Jaccard index at the species rank by default (`--summary-rank` via the module `ext.args`); lower
 values rank first for the distance metrics. The MultiQC report shows the summary table and line graphs of mean
 F1 score and L1 norm error across ranks.

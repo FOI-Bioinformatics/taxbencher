@@ -32,7 +32,7 @@ output:
   ranking:
     - "*_ranking.tsv":
         type: file
-        description: Direction-aware ranking of classifiers per metric at the summary rank plus an overall mean rank
+        description: Direction-aware ranking of classifiers per metric at the summary rank, on the samples they have in common, plus an overall mean rank
         pattern: "*_ranking.tsv"
         ontologies:
           - edam: http://edamontology.org/format_3475 # TSV

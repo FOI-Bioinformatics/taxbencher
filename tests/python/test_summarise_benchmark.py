@@ -1,5 +1,7 @@
 """Unit tests for bin/summarise_benchmark.py (cross-sample aggregation)."""
 
+from pathlib import Path
+
 import pandas as pd
 import pytest
 
@@ -154,3 +156,115 @@ def test_na_like_labels_are_kept(summariser, tmp_path):
     df.to_csv(f, sep="\t", index=False)
     data = summariser.load_metrics([f])
     assert set(data["classifier"]) == {"NA", "None"}
+
+
+def run_main(summariser, tmp_path, monkeypatch, samples):
+    """Write one wide table per sample, {sample: {classifier: value or row overrides}}, and run main()."""
+    files = []
+    for sample, classifiers in samples.items():
+        rows = []
+        for classifier, value in classifiers.items():
+            row = {"sample": sample, "tool": f"{sample}_{classifier}", "classifier": classifier, "rank": "species"}
+            if not isinstance(value, dict):
+                value = {"Completeness": value, "Purity": value, "F1 score": value}
+            rows.append({**row, **value})
+        f = tmp_path / f"{sample}_metrics_wide.tsv"
+        pd.DataFrame(rows).to_csv(f, sep="\t", index=False)
+        files.append(str(f))
+    prefix = tmp_path / "b"
+    monkeypatch.setattr("sys.argv", ["summarise_benchmark.py", "--metrics", *files, "--output-prefix", str(prefix)])
+    summariser.main()
+    return prefix
+
+
+def ranking_for(summariser, tmp_path, monkeypatch, samples):
+    return pd.read_csv(f"{run_main(summariser, tmp_path, monkeypatch, samples)}_ranking.tsv", sep="\t")
+
+
+def summary_for(summariser, tmp_path, monkeypatch, samples):
+    return pd.read_csv(f"{run_main(summariser, tmp_path, monkeypatch, samples)}_summary.tsv", sep="\t")
+
+
+def metric_rows(ranking, metric):
+    return ranking[ranking["metric"] == metric].set_index("classifier")
+
+
+def test_ranking_uses_only_shared_samples(summariser, tmp_path, monkeypatch):
+    # A: easy 0.95, hard 0.30; B: easy 0.80
+    samples = {"easy": {"A": .95, "B": .80}, "hard": {"A": .30}}
+    ranking = ranking_for(summariser, tmp_path, monkeypatch, samples)
+    top = ranking[ranking["metric"] == "Overall (mean rank)"].iloc[0]
+    assert top["classifier"] == "A"
+    assert top["n_samples_ranked"] == 1 and top["comparable"] == "yes"
+    assert set(ranking["n_samples_ranked"]) == {1} and set(ranking["comparable"]) == {"yes"}
+    assert metric_rows(ranking, "F1 score").loc["A", "mean"] == pytest.approx(.95)
+    # the summary still uses all samples
+    summary = summary_for(summariser, tmp_path, monkeypatch, samples)
+    row = summary[(summary.classifier == "A") & (summary.metric == "F1 score")].iloc[0]
+    assert row["n_samples"] == 2 and row["mean"] == pytest.approx(.625)
+
+
+def test_ranking_without_shared_samples_is_marked(summariser, tmp_path, monkeypatch, capsys):
+    ranking = ranking_for(summariser, tmp_path, monkeypatch, {"s1": {"A": .9}, "s2": {"B": .8}, "s3": {"B": .6}})
+    assert set(ranking["comparable"]) == {"no"}
+    rows = metric_rows(ranking, "F1 score")
+    assert rows.loc["A", "n_samples_ranked"] == 1 and rows.loc["B", "n_samples_ranked"] == 2
+    overall = metric_rows(ranking, "Overall (mean rank)")
+    assert overall.loc["A", "n_samples_ranked"] == 1 and overall.loc["B", "n_samples_ranked"] == 2
+    assert "WARNING: no sample has results" in capsys.readouterr().err
+
+
+def test_median_differs_from_mean(summariser, tmp_path, monkeypatch):
+    summary = summary_for(summariser, tmp_path, monkeypatch, {"s1": {"A": .1}, "s2": {"A": .2}, "s3": {"A": .9}})
+    row = summary[summary["metric"] == "Completeness"].iloc[0]
+    assert row["median"] == pytest.approx(.2) and row["mean"] == pytest.approx(.4)
+
+
+@pytest.mark.parametrize("metric", ["Bray-Curtis distance", "Weighted UniFrac error"])
+def test_lower_distance_ranks_first(summariser, tmp_path, monkeypatch, metric):
+    # the better classifier sorts last by name, so that name order cannot produce the result
+    ranking = ranking_for(summariser, tmp_path, monkeypatch, {"s1": {"A": {metric: .7}, "B": {metric: .2}}})
+    rows = metric_rows(ranking, metric)
+    assert rows.loc["B", "rank_position"] == 1 and rows.loc["A", "rank_position"] == 2
+    assert set(rows["direction"]) == {"lower is better"}
+
+
+def test_shared_samples_need_rows_at_the_ranking_rank(summariser):
+    rows = [("s1", "A", "species"), ("s1", "B", "species"), ("s2", "A", "species"), ("s2", "B", "genus")]
+    data = pd.DataFrame(rows, columns=["sample", "classifier", "rank"])
+    assert summariser.shared_samples(data) == ["s1", "s2"]
+    assert summariser.shared_samples(data, "species") == ["s1"]
+
+
+def test_missing_metric_does_not_give_unpaired_means(summariser, tmp_path, monkeypatch):
+    # C has no L1 value in the hard sample. A and B are still compared over both shared samples,
+    # and C gets no mean, which would cover the easy sample only.
+    def l1(value):
+        return {"Completeness": .5, "L1 norm error": value}
+
+    ranking = ranking_for(summariser, tmp_path, monkeypatch, {
+        "easy": {"A": l1(.1), "B": l1(.2), "C": l1(.05)},
+        "hard": {"A": l1(.9), "B": l1(.6), "C": l1(float("nan"))},
+    })
+    rows = metric_rows(ranking, "L1 norm error")
+    assert rows["rank_position"].to_dict() == {"B": 1, "A": 2, "C": 3}
+    assert rows.loc["A", "mean"] == pytest.approx(.5) and rows.loc["B", "mean"] == pytest.approx(.4)
+    assert pd.isna(rows.loc["C", "mean"])
+    assert rows["n_samples_ranked"].to_dict() == {"A": 2, "B": 2, "C": 0}
+    assert rows.loc["C", "n_missing"] == 1
+    assert set(metric_rows(ranking, "Completeness")["n_samples_ranked"]) == {2}
+
+
+def test_single_classifier_and_sample(summariser, tmp_path, monkeypatch):
+    ranking = ranking_for(summariser, tmp_path, monkeypatch, {"s1": {"A": .9}})
+    assert set(ranking["rank_position"]) == {1} and set(ranking["n_samples_ranked"]) == {1}
+    assert set(ranking["comparable"]) == {"yes"}
+
+
+@pytest.mark.parametrize("samples, text", [
+    ({"s1": {"A": .9, "B": .8}, "s2": {"A": .5}}, "computed from the 1 sample(s) with results from every classifier"),
+    ({"s1": {"A": .9}, "s2": {"B": .8}}, "no sample has results from every classifier"),
+])
+def test_mqc_description_states_shared_samples(summariser, tmp_path, monkeypatch, samples, text):
+    prefix = run_main(summariser, tmp_path, monkeypatch, samples)
+    assert text in Path(f"{prefix}_table_mqc.tsv").read_text()

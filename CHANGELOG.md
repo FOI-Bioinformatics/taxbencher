@@ -33,6 +33,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- The classifier ranking compared means over different samples, so that a classifier evaluated only on an easy
+  sample could rank above a better one. It is now computed on the samples in which every classifier has results,
+  and `benchmark_ranking.tsv` has the new columns `n_samples_ranked` and `comparable`.
 - A `classifier` value containing shell syntax was executed by the task scripts; it is now rejected.
 - Raw input with an unsupported profiler name or with `taxonomy_db: GTDB` is rejected by the workflow instead of
   failing in, or after, a task.
