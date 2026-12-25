@@ -271,6 +271,7 @@ results at the ranking rank. For each metric:
 3. The other classifiers follow. Those lacking fewer samples come first; among those lacking the same number, the
    mean over the samples in which all of these incomplete classifiers have a value decides. They tie if that does
    not separate them. Their `mean` is empty, as it would not cover the same samples as the others.
+   Means, and the mean ranks of the overall row, that agree to 12 decimals tie.
 4. If no classifier has a value in any shared sample, the metric is not ranked: `comparable` is `no`,
    `rank_position` is empty and the metric does not enter the overall rank.
 

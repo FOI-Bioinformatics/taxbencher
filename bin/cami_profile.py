@@ -116,7 +116,9 @@ def read_blocks(path: Union[str, Path]) -> List[ProfileBlock]:
             elif line.startswith("@"):
                 if block.rows:
                     blocks.append(block)
-                    previous_columns = block.columns or previous_columns
+                    # a block with its own @SampleID does not inherit the columns of an earlier sample
+                    if block.columns or "SampleID" in block.headers:
+                        previous_columns = block.columns
                     block = ProfileBlock()
                 elif block.columns:
                     block.errors.append(

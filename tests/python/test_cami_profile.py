@@ -69,6 +69,21 @@ def test_reader_returns_blocks_with_canonical_header_keys(cami, write):
     assert not first.errors and not second.errors
 
 
+def test_rows_after_a_stray_header_use_the_columns_of_their_own_sample(cami, fixer, write):
+    """Sample t has no @@ line; the columns of the earlier sample s do not apply to it."""
+    source = write(HEADER.format(sid="s") + COLUMNS + strain_row("562.1", 100.0)
+                   + "@SampleID:t\n562\tspecies\t60\n@Note:x\n1280\tspecies\t40\n")
+    rows = [row for block in cami.read_blocks(source)[1:] for row in block.rows]
+    assert [(row["TAXID"], row.get("PERCENTAGE")) for row in rows] == [("562", "60"), ("1280", "40")]
+    assert fixer.parse_input(source)[1][1] == [(562, "species", 60.0), (1280, "species", 40.0)]
+
+
+def test_columns_are_kept_over_several_stray_headers(cami, write):
+    source = write(HEADER.format(sid="s") + COLUMNS + ecoli_row("genus") + "@Note:x\n" + ecoli_row("species", 60.0)
+                   + "@Note:y\n" + ecoli_row("species", 40.0))
+    assert [row["PERCENTAGE"] for block in cami.read_blocks(source) for row in block.rows] == ["100.0", "60.0", "40.0"]
+
+
 def test_reader_accepts_windows_line_ends(cami, write, tmp_path):
     path = tmp_path / "crlf.profile"
     path.write_bytes(CAMI_LIKE.replace("\n", "\r\n").encode())

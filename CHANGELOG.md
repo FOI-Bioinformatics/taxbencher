@@ -80,6 +80,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   of their outermost taxa, instead of the sum of all values.
 - For cumulative profiles, a taxon that NCBI has merged into its own, also listed, ancestor was counted twice. It is
   counted once if the `id_lineage` column shows the relation; otherwise a warning names both IDs.
+- `benchmark_ranking.tsv`: means that differ only by floating point rounding now tie, and a classifier without any
+  value no longer removes the tie-break among the other classifiers that lack values.
+- `bin/cami_profile.py`: rows after a stray header line in a sample without a `@@` line were read with the columns of
+  an earlier sample, and could be lost in `fix_gold_standard.py`.
 
 ## v1.5.0 - 2026-11-08
 
