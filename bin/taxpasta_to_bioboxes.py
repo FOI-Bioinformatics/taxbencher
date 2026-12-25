@@ -66,6 +66,8 @@ Author: taxbencher pipeline
 """
 
 import argparse
+import csv
+import gzip
 import logging
 import re
 import sys
@@ -225,6 +227,40 @@ def select_columns(names: List[str], count_column: str, input_file: Path) -> Dic
     return columns
 
 
+def read_header(input_file: Path) -> List[str]:
+    """
+    Column names, after a check that every row has the cells that the header announces.
+
+    pandas ignores surplus cells when only some columns are read, and fills up short rows. A name with an additional
+    tab, or a lost cell, would then move a value to another column. Empty cells at the end of a row are harmless,
+    and so are missing ones that belong to annotation columns.
+    """
+    is_gzipped = input_file.name.lower().endswith(".gz")
+    names: List[str] = []
+    with (gzip.open if is_gzipped else open)(input_file, "rt", encoding="utf-8-sig", newline="") as handle:
+        rows = csv.reader(handle, delimiter="\t")
+        for row in rows:
+            if len(row) <= 1 and not "".join(row).strip():
+                continue  # empty line
+            if not names:
+                names = [column_name(name) for name in row]
+                continue
+            problem = ""
+            if any(cell.strip() for cell in row[len(names):]):
+                problem = f"has {len(row)} fields, but the header has {len(names)} columns"
+            elif len(row) < len(names):
+                lost = [name for name in names[len(row):] if name and name.lower() not in ANNOTATION_COLUMNS[1:]]
+                if lost:
+                    problem = f"has no cell for column '{lost[0]}'"
+            if problem:
+                logging.error(f"Line {rows.line_num} of {input_file} {problem}. Values may be in the wrong column, e.g. "
+                              f"because of an additional or a missing tab; correct the file")
+                sys.exit(1)
+    if not names:
+        raise pd.errors.EmptyDataError
+    return names
+
+
 def read_profile(input_file: Path, count_column: str = DEFAULT_COUNT_COLUMN) -> pd.DataFrame:
     """
     Rows with a count other than zero, with the columns taxonomy_id, count and, if present, the lineage columns.
@@ -232,8 +268,7 @@ def read_profile(input_file: Path, count_column: str = DEFAULT_COUNT_COLUMN) -> 
     In a table of several samples, zero or empty cells stand for taxa found only in the other samples.
     """
     try:
-        header = pd.read_csv(input_file, sep="\t", header=None, nrows=1, dtype=str, keep_default_na=False)
-        columns = select_columns([column_name(name) for name in header.iloc[0]], count_column, input_file)
+        columns = select_columns(read_header(input_file), count_column, input_file)
         # index_col=False: a tab at the end of the rows must not shift the columns
         df = pd.read_csv(input_file, sep="\t", usecols=sorted(columns), index_col=False, dtype=str)
         df.columns = [columns[position] for position in sorted(columns)]
@@ -253,7 +288,12 @@ def read_profile(input_file: Path, count_column: str = DEFAULT_COUNT_COLUMN) -> 
             sys.exit(1)
         df = df.drop(columns="sample")
 
-    df["count"] = pd.to_numeric(df["count"], errors="coerce")
+    counts = pd.to_numeric(df["count"], errors="coerce")
+    invalid = df.loc[counts.isna() & df["count"].notna(), "count"]
+    if len(invalid):
+        logging.warning(f"Skipping {len(invalid)} rows whose value in column '{count_column}' is not a number: "
+                        f"{', '.join(repr(value) for value in invalid[:5])}{', ...' if len(invalid) > 5 else ''}")
+    df["count"] = counts
     df = df.dropna(subset=["taxonomy_id", "count"])
     df = df[df["count"] != 0].copy()
     df["taxonomy_id"] = pd.to_numeric(df["taxonomy_id"], errors="coerce")

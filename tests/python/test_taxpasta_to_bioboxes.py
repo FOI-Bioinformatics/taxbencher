@@ -2,6 +2,7 @@
 
 import argparse
 import gzip
+import re
 import shutil
 
 import pytest
@@ -628,7 +629,8 @@ def test_gzipped_table_gives_the_same_profile(converter, taxonomy_dir, tmp_path,
     ("count", "name the column of the sample in the samplesheet column count_column"),
 ])
 def test_missing_count_column_lists_the_available_ones(converter, tmp_path, caplog, count_column, message):
-    text = WIDE.replace("taxonomy_id\t", "taxonomy_id\trank\t", 1).replace("\n0\t", "\n0\t\t", 1)
+    header, *rows = [line.split("\t", 1) for line in WIDE.splitlines()]
+    text = "\n".join([f"{header[0]}\trank\t{header[1]}"] + [f"{taxid}\t\t{counts}" for taxid, counts in rows])
     src = write_text(tmp_path / "wide.tsv", text)
     with pytest.raises(SystemExit):
         converter.read_profile(src, count_column)
@@ -682,3 +684,50 @@ def test_count_column_option(converter, taxonomy_dir, tmp_path, monkeypatch):
                                      "--taxdump", str(taxonomy_dir), "--count-column", "s2"])
     converter.main()
     assert {row["TAXID"] for row in read_profile(out)[1] if row["RANK"] == "species"} == {"562"}
+
+
+@pytest.mark.parametrize("name", ["table.tsv", "table.tsv.gz"])
+@pytest.mark.parametrize("text, message", [
+    # an additional tab in a name shifts the count
+    ("taxonomy_id\tname\tcount\n1280\tS. aureus\t5\n562\tE\tcoli\t300\n", "Line 3 .* 4 fields.*3 columns"),
+    ("taxonomy_id\tcount\n562\t7\t300\n", "Line 2 .* 3 fields.*2 columns"),
+    ("taxonomy_id\tcount\n562\t7\t\t300\n", "Line 2 .* 4 fields.*2 columns"),
+    # a lost field: the count is missing, or that of another sample
+    ("taxonomy_id\tname\tcount\n\n562\t300\n", "Line 3 .* no cell for column 'count'"),
+    ("taxonomy_id\tcount\ts2\n562\t300\n", "Line 2 .* no cell for column 's2'"),
+    ("taxonomy_id\tcount\n562\n", "Line 2 .* no cell for column 'count'"),
+])
+def test_rows_that_do_not_match_the_header_stop_with_the_line(converter, tmp_path, caplog, name, text, message):
+    with pytest.raises(SystemExit):
+        converter.read_profile(write_text(tmp_path / name, text))
+    assert re.search(message, caplog.text)
+
+
+@pytest.mark.parametrize("text", [
+    "taxonomy_id\tcount\n562\t300\t\t\n\n",                         # empty surplus fields and an empty line
+    "taxonomy_id\tcount\tid_lineage\trank_lineage\n562\t300\n",     # only lineage cells are missing at the end
+    'taxonomy_id\tname\tcount\n562\t"E\tcoli"\t300\n',              # a tab inside quotes is no separator
+])
+def test_harmless_differences_in_row_length_are_accepted(converter, tmp_path, caplog, text):
+    df = converter.read_profile(write_text(tmp_path / "table.tsv", text))
+    assert df["taxonomy_id"].tolist() == [562] and df["count"].tolist() == [300]
+    assert not caplog.records
+
+
+def test_counts_that_are_not_numbers_give_a_warning(converter, tmp_path, caplog):
+    src = write_text(tmp_path / "table.tsv", "taxonomy_id\tcount\n562\t3\n561\tabc\n1280\t\n1279\t1,000\n")
+    assert converter.read_profile(src)["count"].tolist() == [3]
+    assert "Skipping 2 rows whose value in column 'count' is not a number: 'abc', '1,000'" in caplog.text
+
+
+def test_count_column_in_clade_mode(converter, test_data, taxonomy_dir, tmp_path, caplog):
+    single = test_data / "taxpasta" / "sample1_metaphlan.tsv"
+    options = dict(taxdump=taxonomy_dir, abundance_mode="clade")
+    expected = convert(converter, tmp_path, single, **options)[1].read_text()
+    # the same values next to a sample with other values and a taxon that is not in the taxonomy
+    rows = [line.split("\t") for line in single.read_text().splitlines()[1:]]
+    wide = "taxonomy_id\ts1\ts2\n" + "".join(f"{taxid}\t100000000\t{value}\n" for taxid, value in rows) + "999999\t100000000\t0\n"
+    caplog.clear()
+    out = convert(converter, tmp_path, write_text(tmp_path / "wide.tsv", wide), count_column="s2", **options)[1]
+    assert out.read_text() == expected
+    assert not [record for record in caplog.records if record.levelname != "INFO"]

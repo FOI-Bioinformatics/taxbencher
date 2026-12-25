@@ -99,8 +99,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   warning is shown and the extension decides. Remote profiles with lineage columns no longer lead to a taxdump download.
 - The workflow and `taxpasta_to_bioboxes.py` compare column names in the same way: without regard to case,
   surrounding blanks, quotes and a byte order mark.
-- `taxpasta_to_bioboxes.py`: a tab at the end of the rows no longer shifts the columns, and a profile without any
-  count above zero gives an error that names the column.
+- `taxpasta_to_bioboxes.py`: a tab at the end of the rows no longer shifts the columns. A row with surplus values or
+  without a cell for a count column stops the conversion with the line number, counts that are not numbers give a
+  warning, and a profile without any count above zero gives an error that names the column.
 
 ## v1.5.0 - 2026-11-08
 

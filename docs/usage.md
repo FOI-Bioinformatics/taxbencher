@@ -85,7 +85,8 @@ Taxpasta files should be TSV format with at minimum these columns:
 - `taxonomy_id`: NCBI taxonomy ID
 - `count`: Read count for this taxon
 
-The files may be gzipped (`.tsv.gz`, `.txt.gz`). Column names are compared without regard to case, surrounding blanks
+Every row needs a value or an empty cell for each count column; a row with too many or too few cells stops the run with
+its line number. The files may be gzipped (`.tsv.gz`, `.txt.gz`). Column names are compared without regard to case, surrounding blanks
 and quotes.
 
 nf-core/taxprofiler and `taxpasta merge` write one table for several samples, with one column of counts per sample

@@ -50,9 +50,10 @@ def readColumns(input_file) {
     }
     def header = null
     try {
-        def stream = input_file.newInputStream()
-        def text = input_file.name.toLowerCase().endsWith('.gz') ? new java.util.zip.GZIPInputStream(stream) : stream
-        header = text.withReader('UTF-8') { reader -> reader.readLine() }
+        header = input_file.newInputStream().withCloseable { stream ->
+            def text = input_file.name.toLowerCase().endsWith('.gz') ? new java.util.zip.GZIPInputStream(stream) : stream
+            text.newReader('UTF-8').readLine()
+        }
     } catch (Exception e) {
         log.warn "[TAXBENCHER] Could not read the header of ${input_file.toUriString()} (${e.message ?: e}); assuming taxpasta format because of the file extension"
     }
@@ -98,6 +99,15 @@ def inspectProfile(meta, input_file, List columns) {
                 ? "Correct count_column in the samplesheet, or leave it empty if the counts are in a column named 'count'."
                 : "If it has one column per sample, name the column of this sample in the samplesheet column count_column.")
         )
+    }
+    // as find_column() in bin/taxpasta_to_bioboxes.py: an exact name is preferred, otherwise it must be unique
+    def used = ['taxonomy_id', wanted, 'id_lineage', 'rank_lineage', 'lineage'] + (wanted.equalsIgnoreCase('count') ? ['sample'] : [])
+    def ambiguous = used.find { name ->
+        def exact = columns.count { column -> column == name }
+        exact > 1 || (exact == 0 && names.count { column -> column == name.toLowerCase() } > 1)
+    }
+    if (ambiguous) {
+        error("${meta.label}: the taxpasta table ${input_file.name} has more than one column '${ambiguous}' (upper and lower case are not distinguished). Rename or remove one of them.")
     }
     return [standardised: true, lineage: names.containsAll(['id_lineage', 'rank_lineage'])]
 }

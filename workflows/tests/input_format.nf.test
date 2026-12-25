@@ -64,6 +64,28 @@ nextflow_function {
         }
     }
 
+    test("warns if a file with the extension .gz is not gzipped") {
+
+        function "readColumns"
+
+        when {
+            function {
+                """
+                def table = file("$outputDir/table.tsv.gz")
+                table.parent.mkdirs()
+                table.text = 'taxonomy_id\\tcount'
+                input[0] = table
+                """
+            }
+        }
+
+        then {
+            assert function.success
+            assert function.result == []
+            assert path("$outputDir/../meta/nextflow.log").text.contains('Could not read the header of')
+        }
+    }
+
     test("a file whose header was not read is judged by its extension and needs a taxdump") {
 
         function "inspectProfile"
@@ -163,6 +185,66 @@ nextflow_function {
         then {
             assert function.failed
             assert (function.stdout + function.stderr).join('\n').contains("table.tsv has no count column 's3' (count columns: count, s1)")
+        }
+    }
+
+    test("rejects a table with two matching count columns") {
+
+        function "inspectProfile"
+
+        when {
+            function {
+                """
+                input[0] = [label: 'x', count_column: 's1']
+                input[1] = file('table.tsv')
+                input[2] = ['taxonomy_id', 'S1', 's1', 's1']
+                """
+            }
+        }
+
+        then {
+            assert function.failed
+            assert (function.stdout + function.stderr).join('\n').contains("table.tsv has more than one column 's1'")
+        }
+    }
+
+    test("rejects a table with two matching lineage columns") {
+
+        function "inspectProfile"
+
+        when {
+            function {
+                """
+                input[0] = [label: 'x', count_column: []]
+                input[1] = file('table.tsv')
+                input[2] = ['taxonomy_id', 'count', 'ID_lineage', 'Id_lineage']
+                """
+            }
+        }
+
+        then {
+            assert function.failed
+            assert (function.stdout + function.stderr).join('\n').contains("table.tsv has more than one column 'id_lineage'")
+        }
+    }
+
+    test("prefers the exact name of the count column") {
+
+        function "inspectProfile"
+
+        when {
+            function {
+                """
+                input[0] = [label: 'x', count_column: 's1']
+                input[1] = file('table.tsv')
+                input[2] = ['taxonomy_id', 'S1', 's1', 'x', 'x']
+                """
+            }
+        }
+
+        then {
+            assert function.success
+            assert function.result == [standardised: true, lineage: false]
         }
     }
 
