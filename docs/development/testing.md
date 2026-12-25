@@ -62,7 +62,7 @@ The scientific core of the pipeline lives in `bin/` (`taxpasta_to_bioboxes.py`, 
 Nextflow, against the reduced pinned taxonomy in `assets/test_data/taxonomy/`:
 
 ```bash
-pip install pandas taxopy pytest      # or: conda activate an env with these packages
+pip install pandas taxopy scikit-learn plotly pytest      # or: conda activate an env with these packages
 pytest -v tests/python
 ```
 
@@ -963,96 +963,27 @@ nextflow run . -profile test_realistic,conda
 
 ### GitHub Actions Workflow
 
-**File**: `.github/workflows/nf-test.yml`
+`.github/workflows/nf-test.yml` runs for every pull request, in three steps:
 
-```yaml
-name: nf-test
+1. `nf-test-changes` finds the tests related to the change (`nf-test --changed-since`) and divides them into shards.
+   A change to a file listed under `triggers` in `nf-test.config` (scripts, configuration, test data) runs all tests.
+   The job fails if the number of tests cannot be determined.
+2. `nf-test` runs the shards with docker and conda, and for pull requests to `main` also with singularity. Failures with
+   the latest Nextflow version are only reported.
+3. `confirm-pass` succeeds if neither job failed or was cancelled. It also succeeds when a change has no related
+   tests, e.g. in documentation, so that it can be a required check.
 
-on: [push, pull_request]
+`.github/workflows/python-tests.yml` runs the unit tests of `bin/` with `--fail-on-skip`: tests that are skipped because a
+dependency is missing count as a failure. `.github/workflows/linting.yml` runs `nf-core pipelines lint` and the
+pre-commit hooks.
 
-jobs:
-  test-docker:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
+### Tests that do not depend on snapshots
 
-      - name: Install Nextflow
-        uses: nf-core/setup-nextflow@v1
-
-      - name: Install nf-test
-        run: |
-          wget -qO- https://code.askimed.com/install/nf-test | bash
-          sudo mv nf-test /usr/local/bin/
-
-      - name: Run module tests (docker-compatible)
-        run: |
-          nf-test test --profile docker --tag modules_local
-
-      - name: Run stub tests
-        run: |
-          nf-test test --profile docker --tag stub
-
-  test-conda:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Setup Miniconda
-        uses: conda-incubator/setup-miniconda@v2
-
-      - name: Install Nextflow
-        uses: nf-core/setup-nextflow@v1
-
-      - name: Cache conda environments
-        uses: actions/cache@v3
-        with:
-          path: ~/.nextflow/conda
-          key: ${{ runner.os }}-conda-${{ hashFiles('**/environment.yml') }}
-
-      - name: Run conda-required tests
-        run: |
-          nf-test test --profile conda --tag conda_required
-```
-
-### Test Tagging Strategy
-
-**Tag tests for CI filtering**:
-```groovy
-nextflow_process {
-    tag "modules"
-    tag "modules_local"
-    tag "taxpasta_to_bioboxes"
-    tag "conda_required"     // Requires conda profile
-    tag "docker_compatible"  // Works with docker
-}
-```
-
-**Run tagged tests**:
-```bash
-nf-test test --tag docker_compatible
-nf-test test --tag conda_required --profile conda
-```
-
-### Handling Expected Failures
-
-**Strategy 1: Separate jobs**
-```yaml
-- name: Tests expected to pass
-  run: nf-test test --tag stable
-
-- name: Tests with known issues
-  continue-on-error: true
-  run: nf-test test --tag known_issues
-```
-
-**Strategy 2: Document in CI**
-```yaml
-- name: Run all tests
-  run: |
-    echo "Expected: 14/22 tests pass (64%)"
-    echo "Known issues: OPAL bugs, see TEST_COVERAGE_REPORT.md"
-    nf-test test || echo "Some test failures expected"
-```
+A snapshot detects a change but not whether the recorded result was right. `tests/results.nf.test` therefore compares
+metrics with values calculated without OPAL, and has no snapshot of output files, so it can also be run where the file lists of
+`tests/default.nf.test` differ (e.g. under emulation on arm64). Module tests of failing tasks check the reason with
+`TaskOutput.commandError()` (`tests/lib/`), since the full Nextflow output also contains the task script and with it
+every possible error message.
 
 ## Troubleshooting Tests
 

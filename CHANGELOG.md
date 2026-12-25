@@ -15,6 +15,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `test_multisample` profile (two samples) and `tests/multisample.nf.test`.
 - `<label>_conversion_qc.tsv` and a MultiQC table "Conversion quality": classified, unclassified, unresolved and
   above-rank shares of the total input of each profile.
+- `tests/results.nf.test` compares OPAL metrics with values calculated without OPAL, and tests `--opal_ranks`,
+  `--include_unclassified` and profiler names in raw input. Module tests of failing tasks now check the reason.
 
 ### Changed
 
@@ -35,6 +37,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   settings.
 - The pipeline stops if more than `--max_unresolved_pct` percent (new parameter, default 50) of a profile is on taxonomy
   IDs that are not in the taxonomy. Previously this gave only a log message.
+- CI: `confirm-pass` fails when the search for tests fails, instead of passing without tests, and is also reported for
+  documentation-only changes; conda is tested on pull requests to `dev`; the unit tests of `comparative_analysis.py`
+  are no longer skipped; the test and lint workflows have a read-only token. The outdated
+  copies of two bot workflows (fix linting, comment on a pull request) were removed.
 - `fix_gold_standard.py` writes a blank line between the sample blocks of a multi-sample file, no longer after the last.
 
 ### Fixed

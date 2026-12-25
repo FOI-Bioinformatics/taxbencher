@@ -46,7 +46,7 @@ runs:
         total_shards=0
 
         # Check if there are related tests
-        if echo "$nftest_output" | grep -q 'No tests to execute'; then
+        if echo "$nftest_output" | grep -qE 'No tests to execute|Nothing to do'; then
           echo "No related tests found."
         else
           # Extract the number of related tests
@@ -56,7 +56,9 @@ runs:
             shard=$(seq 1 "$shards_to_run" | jq -R . | jq -c -s .)
             total_shards="$shards_to_run"
           else
-            echo "Unexpected output format. Falling back to default values."
+            # Zero shards would skip all tests, so do not continue
+            echo "::error::Unexpected output of the nf-test dry run; the number of tests is unknown."
+            exit 1
           fi
         fi
 

@@ -1,15 +1,16 @@
 name: Run nf-test
 on:
+  # No paths-ignore: a workflow that is not started leaves a required check (confirm-pass) pending.
+  # For documentation-only changes nf-test-changes finds no tests, and confirm-pass succeeds.
   pull_request:
-    paths-ignore:
-      - "docs/**"
-      - "**/meta.yml"
-      - "**/*.md"
-      - "**/*.png"
-      - "**/*.svg"
+    types: [opened, synchronize, reopened] # the default, written out for nf-core lint
   release:
     types: [published]
   workflow_dispatch:
+
+# Artifacts need no extra scope; comments on the pull request are posted by pr-comment.yml
+permissions:
+  contents: read
 
 # Cancel if a newer run is started
 concurrency:
@@ -72,10 +73,8 @@ jobs:
         profile: [conda, docker, singularity]
         isMain:
           - ${{ github.base_ref == 'master' || github.base_ref == 'main' }}
-        # Exclude conda and singularity on dev
+        # Exclude singularity on dev
         exclude:
-          - isMain: false
-            profile: "conda"
           - isMain: false
             profile: "singularity"
         NXF_VER:
@@ -134,7 +133,8 @@ jobs:
           path: pr-comment-fragment/
 
   confirm-pass:
-    needs: [nf-test]
+    # With nf-test alone, a failure in nf-test-changes would only skip nf-test and pass here
+    needs: [nf-test-changes, nf-test]
     if: always()
     runs-on: # use GitHub runners
       - "ubuntu-latest"
@@ -153,10 +153,11 @@ jobs:
 
       - name: debug-print
         if: always()
+        env:
+          NEEDS: ${{ toJSON(needs) }}
         run: |
-          echo "::group::DEBUG: `needs` Contents"
-          echo "DEBUG: toJSON(needs) = ${{ toJSON(needs) }}"
-          echo "DEBUG: toJSON(needs.*.result) = ${{ toJSON(needs.*.result) }}"
+          echo "::group::DEBUG: needs contents"
+          echo "$NEEDS"
           echo "::endgroup::"
 
       - name: Download PR comment fragments
