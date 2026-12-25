@@ -89,7 +89,10 @@ nextflow_process {
         }
 
         then {
-            assert process.failed
+            assertAll(
+                { assert process.failed },
+                { assert (process.stdout + process.stderr).join('\n').contains('does_not_exist.tar.gz') }
+            )
         }
 
     }

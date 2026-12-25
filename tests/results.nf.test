@@ -1,0 +1,98 @@
+nextflow_pipeline {
+
+    name "Test results of complete runs against known values"
+    script "../main.nf"
+    tag "pipeline"
+
+    // No snapshot of output files here, so that the values are also checked where the snapshots of
+    // default.nf.test cannot match (e.g. under emulation on arm64)
+
+    test("species metrics of the realistic profiles have the known values") {
+
+        when {
+            params {
+                outdir = "$outputDir"
+            }
+            config "../conf/test_realistic.config"
+        }
+
+        then {
+            assert workflow.success
+            // Calculated from the converted profiles and the gold standard without OPAL. Each profile has 18 species,
+            // 9 of them among the 10 of the gold standard. L1 norm error: sum of the absolute differences / 100.
+            def expected = [
+                test1_kraken2   : ['Completeness': 0.9, 'Purity': 0.5, 'L1 norm error': 0.497947],
+                test1_metaphlan : ['Completeness': 0.9, 'Purity': 0.5, 'L1 norm error': 0.500772],
+                test1_centrifuge: ['Completeness': 0.9, 'Purity': 0.5, 'L1 norm error': 0.494767]
+            ]
+            def results = path("$outputDir/opal/test1/results.tsv").readLines()
+            def deviating = expected.collectMany { tool, metrics ->
+                metrics.collect { metric, value -> [tool, metric, value, OpalResults.value(results, tool, 'species', metric)] }
+            }.findAll { row -> !(Math.abs(row[3] - row[2]) < 1e-5) }
+            assert deviating == []
+        }
+    }
+
+    test("opal_ranks sets the ranks of the OPAL ranking") {
+
+        when {
+            params {
+                outdir     = "$outputDir"
+                opal_ranks = 'phylum,genus'
+            }
+            config "../conf/test_realistic.config"
+        }
+
+        then {
+            assert workflow.success
+            // OPAL uses the range only for the ranking in its report; results.tsv has all ranks in any case
+            def report = path("$outputDir/opal/test1/results.html").text
+            assert report.contains('Taxonomic ranks scored: phylum, class, order, family, genus. ')
+        }
+    }
+
+    test("include_unclassified lowers the abundances by the unclassified share") {
+
+        when {
+            params {
+                outdir               = "$outputDir"
+                include_unclassified = true
+            }
+            config "../conf/test.config"
+        }
+
+        then {
+            assert workflow.success
+            def sum = path("$outputDir/taxpasta_to_bioboxes/test_sample_kraken2.bioboxes").readLines()
+                .findAll { line -> !line.startsWith('@') }
+                .collect { line -> line.split('\t') }
+                .findAll { fields -> fields[1] == 'superkingdom' }
+                .collect { fields -> fields[4] as Double }
+                .sum()
+            // sample1_kraken2.tsv: 40570 classified reads and 15000 with taxid 0
+            assert Math.abs(sum - 100 * 40570 / 55570) < 1e-3
+        }
+    }
+
+    test("raw input is standardised with the normalised profiler name") {
+
+        when {
+            params {
+                outdir                     = "$outputDir"
+                input                      = "$projectDir/assets/test_data/samplesheet_raw_spelling.csv"
+                save_standardised_profiles = true
+            }
+            config "../conf/test_raw.config"
+        }
+
+        then {
+            assert workflow.success
+            // taxpasta does not accept the samplesheet spellings Kraken2 and MetaPhlAn4
+            def header = { label -> path("$outputDir/taxpasta_standardise/${label}.taxpasta.tsv").readLines()[0] }
+            assert header('test_sample_kraken2') == 'taxonomy_id\tcount'
+            assert header('test_sample_metaphlan') == 'taxonomy_id\tcount'
+            // pipeline versions.yml file, without the Nextflow version
+            assert snapshot(removeNextflowVersion("$outputDir/pipeline_info/taxbencher_software_mqc_versions.yml")).match()
+        }
+    }
+}

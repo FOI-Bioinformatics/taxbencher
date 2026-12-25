@@ -100,7 +100,7 @@ pip install nf-core
 nf-core tools install nf-test
 
 # Install Python dependencies (for bin/ scripts)
-pip install pandas taxopy pytest
+pip install pandas taxopy scikit-learn plotly pytest
 ```
 
 **Configure editor**:

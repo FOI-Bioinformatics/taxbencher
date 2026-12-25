@@ -207,7 +207,8 @@ def validatePooledNames(List metas) {
 }
 
 //
-// Profilers that taxpasta can standardise
+// Profilers that taxpasta can standardise. SUPPORTED_PROFILERS in
+// modules/local/taxpasta_standardise/main.nf must list the same names.
 //
 def taxpastaProfilers() {
     return ['bracken', 'centrifuge', 'diamond', 'ganon', 'kaiju', 'kmcp', 'kraken2', 'krakenuniq', 'megan6', 'metaphlan', 'motus']

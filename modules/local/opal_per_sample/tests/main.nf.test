@@ -148,10 +148,19 @@ nextflow_process {
         }
 
         then {
+            assert process.success
+            def opal = path(process.out.results.get(0).get(1))
+            def results = opal.resolve('results.tsv').readLines()
+            def value = { metric -> OpalResults.value(results, 'prediction_realistic1', 'species', metric) }
             assertAll(
-                { assert process.success },
-                { assert process.out.results.size() == 1 },
-                { assert process.out.versions_opal.size() == 1 }
+                { assert process.out.versions_opal.size() == 1 },
+                // Expected values were calculated from the test data without OPAL
+                // -n: both files rescaled to 100 % at species rank (0.497947 without rescaling)
+                { assert Math.abs(value('L1 norm error (unfiltered)') - 0.796103) < 1e-5 },
+                // -f 0.01: 7 of 18 species removed, 8 of the remaining 11 are correct (0.5 without the filter)
+                { assert Math.abs(value('Purity') - 8 / 11) < 1e-5 },
+                // -r: only affects the classifier ranking in the OPAL report
+                { assert opal.resolve('results.html').text.contains('Taxonomic ranks scored: phylum, class, order, family, genus. ') }
             )
         }
 
@@ -205,7 +214,10 @@ nextflow_process {
         }
 
         then {
-            assert process.failed
+            assertAll(
+                { assert process.failed },
+                { assert TaskOutput.commandError(process.stdout, process.stderr).contains('does not exist or is empty') }
+            )
         }
 
     }
@@ -227,7 +239,10 @@ nextflow_process {
         }
 
         then {
-            assert process.failed
+            assertAll(
+                { assert process.failed },
+                { assert TaskOutput.commandError(process.stdout, process.stderr).contains('empty_prediction.bioboxes is empty or contains no data rows') }
+            )
         }
 
     }
@@ -251,8 +266,7 @@ nextflow_process {
         then {
             assertAll(
                 { assert process.failed },
-                // Nextflow also prints the task script, so only look at what the task wrote to stderr
-                { assert (process.stdout + process.stderr).join('\n').split('Command error:')[1].contains('no true positives') }
+                { assert TaskOutput.commandError(process.stdout, process.stderr).contains('no true positives') }
             )
         }
 

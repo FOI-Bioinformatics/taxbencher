@@ -309,7 +309,10 @@ nextflow_process {
         }
 
         then {
-            assert process.failed
+            assertAll(
+                { assert process.failed },
+                { assert TaskOutput.commandError(process.stdout, process.stderr).contains('No columns to parse from file') }
+            )
         }
 
     }
@@ -328,7 +331,10 @@ nextflow_process {
         }
 
         then {
-            assert process.failed
+            assertAll(
+                { assert process.failed },
+                { assert TaskOutput.commandError(process.stdout, process.stderr).contains('Unexpected kraken2 report format') }
+            )
         }
 
     }
@@ -347,7 +353,10 @@ nextflow_process {
         }
 
         then {
-            assert process.failed
+            assertAll(
+                { assert process.failed },
+                { assert TaskOutput.commandError(process.stdout, process.stderr).contains('Classifier \'invalid_classifier\' is not supported by taxpasta') }
+            )
         }
 
     }

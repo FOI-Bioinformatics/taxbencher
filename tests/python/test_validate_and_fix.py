@@ -33,6 +33,18 @@ def test_rank_sum_above_100_is_error(validator, tmp_path):
     assert any("> 100%" in e for e in errors)
 
 
+def test_strict_gives_a_non_zero_status_for_an_invalid_file(test_data, tmp_path):
+    def status(*args):
+        return subprocess.run([sys.executable, str(BIN / "validate_bioboxes.py"), *map(str, args)],
+                              capture_output=True).returncode
+
+    invalid = write(tmp_path / "bad.bioboxes", HEADER.format(sid="s") +
+                    "@@TAXID\tRANK\tTAXPATH\tTAXPATHSN\tPERCENTAGE\n2\tsuperkingdom\t2\tBacteria\t140\n")
+    assert status("--strict", invalid) == 1
+    assert status(invalid) == 0                     # without --strict, errors are only printed
+    assert status("--strict", test_data / "gold_standard.bioboxes") == 0
+
+
 def test_rank_sum_below_100_is_only_warning(validator, tmp_path):
     f = write(tmp_path / "partial.bioboxes", HEADER.format(sid="s") +
               "@@TAXID\tRANK\tTAXPATH\tTAXPATHSN\tPERCENTAGE\n2\tsuperkingdom\t2\tBacteria\t60\n")

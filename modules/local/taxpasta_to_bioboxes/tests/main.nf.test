@@ -177,7 +177,10 @@ nextflow_process {
         }
 
         then {
-            assert process.failed
+            assertAll(
+                { assert process.failed },
+                { assert TaskOutput.commandError(process.stdout, process.stderr).contains('test_empty.tsv does not exist or is empty') }
+            )
         }
 
     }
@@ -197,7 +200,10 @@ nextflow_process {
         }
 
         then {
-            assert process.failed
+            assertAll(
+                { assert process.failed },
+                { assert TaskOutput.commandError(process.stdout, process.stderr).contains('(missing: count, taxonomy_id;') }
+            )
         }
 
     }
@@ -238,7 +244,10 @@ nextflow_process {
         }
 
         then {
-            assert process.failed
+            assertAll(
+                { assert process.failed },
+                { assert TaskOutput.commandError(process.stdout, process.stderr).contains('Unsupported taxonomy_db: SILVA') }
+            )
         }
 
     }

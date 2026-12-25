@@ -69,7 +69,10 @@ nextflow_process {
         }
 
         then {
-            assert process.failed
+            assertAll(
+                { assert process.failed },
+                { assert TaskOutput.commandError(process.stdout, process.stderr).contains('not_in_gold_standard') }
+            )
         }
 
     }
@@ -87,7 +90,10 @@ nextflow_process {
         }
 
         then {
-            assert process.failed
+            assertAll(
+                { assert process.failed },
+                { assert TaskOutput.commandError(process.stdout, process.stderr).contains('> 100%') }
+            )
         }
 
     }
@@ -155,6 +161,28 @@ nextflow_process {
 
         then {
             assert process.success
+        }
+
+    }
+
+    test("validate gold standard - exit status of the tool is kept") {
+
+        config "./unknown_option.config"
+
+        when {
+            process {
+                """
+                input[0] = file('${projectDir}/assets/test_data/gold_standard_realistic.bioboxes', checkIfExists: true)
+                input[1] = ['test1']
+                input[2] = []
+                """
+            }
+        }
+
+        then {
+            // the tool exits with 2 for an unknown option
+            // (process.exitStatus is the status of the run, not of the task)
+            assert (process.stdout + process.stderr).join('\n').contains('terminated with an error exit status (2)')
         }
 
     }

@@ -563,3 +563,24 @@ def test_command_line_writes_the_qc_file(converter, taxonomy_dir, tmp_path, monk
     monkeypatch.setattr("sys.argv", argv + ["--max-unresolved-pct", "80"])
     converter.main()
     assert qc.read_text().splitlines()[1] == "x\t25\t0\t75\t0"
+
+
+@pytest.mark.parametrize("options, genus, species", [
+    ([], 100.0, 75.0),                                          # direct: 100 + 300 reads in the genus
+    (["--abundance-mode", "direct"], 100.0, 75.0),
+    (["--abundance-mode", "clade"], 100.0, 75.0),
+    (["--include-unclassified"], 80.0, 60.0),                   # 100 more reads in the denominator
+    (["--abundance-mode", "clade", "--include-unclassified"], 80.0, 60.0),
+])
+def test_command_line_options_reach_the_conversion(converter, taxonomy_dir, tmp_path, monkeypatch, options, genus,
+                                                   species):
+    clade = "clade" in options
+    # the same profile as reads per taxon and as cumulative values
+    rows = [(2, 400), (561, 400), (562, 300)] if clade else [(561, 100), (562, 300)]
+    src = write_counts(tmp_path / "in.tsv", [(0, 100)] + rows)
+    out = tmp_path / "x.bioboxes"
+    monkeypatch.setattr("sys.argv", ["taxpasta_to_bioboxes.py", "-i", str(src), "-o", str(out), "-s", "s1",
+                                     "--taxdump", str(taxonomy_dir), *options])
+    converter.main()
+    sums = rank_sums(read_profile(out)[1])
+    assert sums["genus"] == pytest.approx(genus) and sums["species"] == pytest.approx(species)

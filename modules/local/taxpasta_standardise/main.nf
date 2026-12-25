@@ -22,6 +22,8 @@ process TAXPASTA_STANDARDISE {
     def prefix = task.ext.prefix ?: "${meta.id}"
     // meta.profiler is the normalised taxpasta name; meta.classifier keeps the samplesheet spelling
     def profiler = meta.profiler ?: meta.classifier
+    // SUPPORTED_PROFILERS below must list the same names as taxpastaProfilers() in
+    // subworkflows/local/utils_nfcore_taxbencher_pipeline/main.nf, which checks the samplesheet
     """
     # Log processing information
     echo "[TAXPASTA_STANDARDISE] Processing ${meta.id} with classifier: ${meta.classifier}" >&2
