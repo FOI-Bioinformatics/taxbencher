@@ -258,8 +258,8 @@ and classifier, the full metrics table and a TP/FP/FN summary per classifier and
 Aggregates the per-sample metric tables of all samples, pooling profiles by the samplesheet `classifier`
 column, followed by `_<variant>` when the `variant` column is set (labels are unique per profile, so they cannot
 be used to pool samples). If such a name appears more than once in a sample (e.g. two databases without a
-`variant`), its labels are kept apart instead and a warning is logged. `n_missing` counts samples in
-which OPAL reported no value (e.g. no prediction at that rank; a missing F1 score with a reported
+`variant`), these rows are kept apart as `<name> (<label>)`, e.g. `kraken2 (s1_kraken2_db2)`, and a warning is
+logged. `n_missing` counts samples in which OPAL reported no value (e.g. no prediction at that rank; a missing F1 score with a reported
 Completeness counts as 0). With one sample the summary equals that sample's values. If the summary rank is
 absent from the results, the lowest available rank is used.
 
@@ -297,8 +297,8 @@ If there is no shared sample, a warning is logged and every classifier is ranked
 `mean` is over its own values and `n_samples_ranked` counts them (its own samples in the overall row), and those
 lacking a value come after the others. With `comparable`
 = `no` the order should not be interpreted as a comparison. With one classifier the positions carry no
-information. Rows reported by label because a name is listed twice in a sample are specific to that sample, so a
-run with several samples then has no shared sample.
+information. Rows reported as `<name> (<label>)` because a name is listed twice in a sample
+are specific to that sample, so a run with several samples then has no shared sample.
 
 The ranking uses Completeness, Purity, F1 score, L1 norm error, Bray-Curtis distance, weighted UniFrac
 error and Jaccard index at the species rank by default (`--summary-rank` via the module `ext.args`); lower

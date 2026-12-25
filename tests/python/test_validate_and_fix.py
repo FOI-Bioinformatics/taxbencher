@@ -19,10 +19,13 @@ def write(path, text):
 
 # --------------------------------------------------------------------------- validator
 def test_valid_gold_standards_pass(validator, test_data):
-    for name in ("gold_standard.bioboxes", "gold_standard_raw.bioboxes", "gold_standard_realistic.bioboxes"):
-        ok, errors, _warnings, stats = validator.validate_bioboxes(test_data / name)
+    names = sorted(path.name for path in test_data.glob("gold_standard*.bioboxes"))
+    assert "gold_standard_realistic.bioboxes" in names
+    for name in names:
+        ok, errors, warnings, stats = validator.validate_bioboxes(test_data / name)
         assert ok, (name, errors)
         assert stats["samples"]
+        assert not any("empty first TAXPATH element" in warning for warning in warnings), name
 
 
 def test_rank_sum_above_100_is_error(validator, tmp_path):
@@ -62,6 +65,30 @@ def test_empty_taxpath_elements_allowed_but_last_must_match(validator, tmp_path)
                "@@TAXID\tRANK\tTAXPATH\tTAXPATHSN\tPERCENTAGE\n1236\tclass\t2|1224|999\tBacteria|P|G\t100\n")
     ok, errors, _w, _s = validator.validate_bioboxes(f2)
     assert not ok and any("does not match TAXID" in e for e in errors)
+
+
+def test_empty_superkingdom_is_one_warning_per_sample(validator, tmp_path):
+    columns = "@@TAXID\tRANK\tTAXPATH\tTAXPATHSN\tPERCENTAGE\n"
+    rows = "".join(f"{taxid}\tclass\t||{taxid}\t||x\t10\n" for taxid in range(11, 16))
+    f = write(tmp_path / "gold.bioboxes", HEADER.format(sid="a") + columns + rows +
+              HEADER.format(sid="b") + columns + rows)
+    _, _, warnings, _ = validator.validate_bioboxes(f)
+    found = [warning for warning in warnings if "empty first TAXPATH element" in warning]
+    assert len(found) == 2 and all("5 row(s)" in warning for warning in found)
+    # an @Ranks line that starts lower has no element for the superkingdom
+    f = write(tmp_path / "low.bioboxes", HEADER.format(sid="a").replace("superkingdom|", "") + columns +
+              "11\tclass\t|11\t|x\t10\n12\torder\t||12\t||x\t10\n")
+    _, _, warnings, _ = validator.validate_bioboxes(f)
+    assert not any("empty first TAXPATH element" in warning for warning in warnings)
+
+
+def test_two_element_path_error_names_the_option_for_missing_superkingdoms(validator, tmp_path):
+    f = write(tmp_path / "gold.bioboxes", HEADER.format(sid="s") + "@@TAXID\tRANK\tTAXPATH\tTAXPATHSN\tPERCENTAGE\n"
+              "2732396\tphylum\t|2732396\t|x\t10\n1224\tphylum\t1224|1224\tx|x\t10\n")
+    _, errors, _, _ = validator.validate_bioboxes(f)
+    found = [error for error in errors if "OPAL cannot read" in error]
+    assert len(found) == 2
+    assert "--fill-higher-ranks" in found[0] and "--fill-higher-ranks" not in found[1]
 
 
 def test_multi_sample_and_expected_sample_ids(validator, tmp_path):

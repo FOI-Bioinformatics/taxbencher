@@ -5,6 +5,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## v1.6.0dev - unreleased
 
+### Upgrading from 1.5.0
+
+- Merged taxonomy IDs in the gold standard stop the run when a taxdump is used: run the repair command in the error message.
+- Gold standards with viruses made by `fix_gold_standard.py --fill-higher-ranks` may lack their superkingdom row: run the
+  script again with `--fill-higher-ranks`.
+- Profiles with more than 50 % of the input on taxonomy IDs absent from the taxonomy stop the run: use a matching taxdump,
+  or raise `--max_unresolved_pct`.
+- `classifier` values may only contain letters, digits, `.`, `_` and `-`, and may not start with `-`: rename others.
+- NCBI profiles with lineage columns are now converted with the taxdump if one is available: omit `--taxdump` to use the
+  columns alone, provided that all NCBI profiles have them.
+- Ranking values can change, as they cover only samples with results from every classifier: do not compare them with those
+  of 1.5.0, and check the column `comparable`.
+
 ### Added
 
 - Optional samplesheet column `variant` (e.g. a database). The cross-sample summary pools profiles under
@@ -97,7 +110,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `validate_bioboxes.py` accepted some files that OPAL 1.0.13 cannot evaluate, which are now errors: an evaluated
   sample without an abundance above zero at the ranks of `--opal_ranks` (default: superkingdom to species) or with
   `N.M` identifiers only, a two-element `TAXPATH` with an empty first element, and whitespace or
-  lower case in required column names or whitespace around header keys, taxonomy IDs and ranks.
+  lower case in required column names or whitespace around header keys, taxonomy IDs and ranks. In a multi-sample file,
+  a sample block without a `TAXPATHSN` column after a block that has one is also an error: add the column, or rewrite the
+  file with `fix_gold_standard.py`.
+- `validate_bioboxes.py` warns about rows without a superkingdom in `TAXPATH`. Gold standards with viruses made by
+  `fix_gold_standard.py --fill-higher-ranks` 1.5.0 may lack the superkingdom row of Viruses, so that correct predictions
+  count as false positives. Repair them with `--fill-higher-ranks`; without this option only `TAXPATH` is completed.
+- A gold standard file name with characters such as `(` or `;` stopped `VALIDATE_GOLD_STANDARD` or was executed as a shell
+  command. Such characters are now replaced by `_` in the name of the validation report.
+- `summarise_benchmark.py`: a classifier listed more than once in a sample without `variant` was reported by label, and
+  averaged with another classifier if the label equalled its name. It is now reported as `<classifier> (<label>)`.
 - The per-taxon table (`*_diff_taxa.tsv`) listed correct predictions as false positives at ranks for which the gold
   standard has no entries. These ranks are now left out, as in OPAL, and named in the report and the log.
 - For cumulative (MetaPhlAn) profiles, an unresolved top-level taxon was left out of the denominator, so that a taxon of

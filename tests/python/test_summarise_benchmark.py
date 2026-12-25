@@ -105,11 +105,30 @@ def test_repeated_classifier_within_a_sample_stays_separate(summariser, tmp_path
     f = tmp_path / "s1_metrics_wide.tsv"
     df.to_csv(f, sep="\t", index=False)
     summary = summariser.summarise(summariser.load_metrics([f]))
-    assert set(summary["classifier"]) == {"s1_kraken2", "s1_kraken2_db2"}
+    assert set(summary["classifier"]) == {"kraken2 (s1_kraken2)", "kraken2 (s1_kraken2_db2)"}
     warnings = [line for line in capsys.readouterr().err.splitlines() if "WARNING" in line]
     assert len(warnings) == 1       # once per classifier, not per sample or rank
     # the rows may already have a variant (the same one), so the advice is a distinct value per row
     assert "'kraken2'" in warnings[0] and "distinct samplesheet 'variant'" in warnings[0]
+    assert "'kraken2 (<label>)'" in warnings[0]
+
+
+def test_label_of_a_repeated_classifier_is_not_pooled_with_an_equal_name(summariser, tmp_path):
+    s1 = pd.concat([labelled_wide("s1", ["kraken2"], [(0.8, 0.4)]).assign(tool="kraken2"),
+                    labelled_wide("s1", ["kraken2"], [(0.6, 0.8)]).assign(tool="k2b")])
+    # the second profile has no results at genus: its counterpart must have one name at all ranks
+    s1 = s1[(s1["tool"] == "kraken2") | (s1["rank"] == "species")]
+    files = []
+    for name, df in (("s1", s1), ("s2", labelled_wide("s2", ["kraken2"], [(0.2, 0.9)]))):
+        files.append(tmp_path / f"{name}_metrics_wide.tsv")
+        df.to_csv(files[-1], sep="\t", index=False)
+    data = summariser.load_metrics(files)
+    summary = summariser.summarise(data)
+    assert set(summary["n_samples"]) == {1}
+    names = {"kraken2", "kraken2 (kraken2)", "kraken2 (k2b)"}
+    assert set(summary["classifier"]) == names
+    assert set(summary.loc[summary["rank"] == "genus", "classifier"]) == {"kraken2", "kraken2 (kraken2)"}
+    assert set(summariser.rank_classifiers(data, "species")["classifier"]) == names
 
 
 def test_no_warning_without_repeated_classifiers(summariser, wide_files, capsys):

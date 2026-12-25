@@ -17,8 +17,8 @@ samples of a run and produces:
 Samples are combined per classifier: the samplesheet ``classifier`` column, followed by
 ``_<variant>`` when the ``variant`` column is set. The per-sample labels (``tool``) are unique per
 samplesheet row and only identify a classifier within a sample. When one sample lists the same
-name several times (e.g. two databases without a ``variant``), those rows are kept apart under
-their label and a warning is logged. Files without a ``classifier`` column fall back to the label.
+name several times (e.g. two databases without a ``variant``), those rows are kept apart as
+``<name> (<label>)`` and a warning is logged. Files without a ``classifier`` column fall back to the label.
 
 OPAL writes no F1 score when a classifier predicts nothing at a rank (precision is undefined);
 F1 is then counted as 0. Other metrics that are missing for an evaluated classifier (Purity,
@@ -105,11 +105,13 @@ def load_metrics(files: List[Path]) -> pd.DataFrame:
     data = pd.concat(frames, ignore_index=True)
     data = data[data["tool"] != GOLD_STANDARD_LABEL].copy()
     # A classifier listed several times within one sample cannot be pooled with itself
-    repeated = data.groupby(["sample", "classifier", "rank"])["tool"].transform("nunique") > 1
+    repeated = data.groupby(["sample", "classifier"])["tool"].transform("nunique") > 1
     for classifier in sorted(data.loc[repeated, "classifier"].unique()):
         log(f"WARNING: classifier '{classifier}' is listed more than once in a sample; those rows are reported "
-            "by label and not pooled over samples. Give each such row a distinct samplesheet 'variant' to pool them.")
-    data.loc[repeated, "classifier"] = data.loc[repeated, "tool"]
+            f"as '{classifier} (<label>)' and not pooled over samples. "
+            "Give each such row a distinct samplesheet 'variant' to pool them.")
+    # A label alone could equal the name of another classifier; samplesheet values have no blanks or parentheses
+    data.loc[repeated, "classifier"] += " (" + data.loc[repeated, "tool"] + ")"
     # OPAL writes no F1 score when nothing is predicted at a rank (recall is still reported)
     if {"F1 score", "Completeness"}.issubset(data.columns):
         no_f1 = data["F1 score"].isna() & data["Completeness"].notna()

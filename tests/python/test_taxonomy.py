@@ -207,3 +207,35 @@ def test_fixer_keeps_viral_abundance_at_superkingdom(fixer, viral_taxonomy, tmp_
                             True, False, "NCBI", "0.9.1")
     _, rows = read_profile(out)
     assert superkingdoms(rows) == {2: 50.0, VIRUSES: 50.0}
+
+
+@pytest.fixture
+def gold_without_viruses(tmp_path):
+    """Gold standard as written by fix_gold_standard.py --fill-higher-ranks 1.5.0: no superkingdom for viruses."""
+    path = tmp_path / "gold_1.5.0.bioboxes"
+    path.write_text("@SampleID:s\n@Version:0.9.1\n@Ranks:superkingdom|phylum|class|order|family|genus|species|strain\n"
+                    "@TaxonomyID:NCBI\n@@TAXID\tRANK\tTAXPATH\tTAXPATHSN\tPERCENTAGE\n"
+                    "2\tsuperkingdom\t2\tBacteria\t60\n"
+                    f"{ECOLI}\tspecies\t2|1224|1236|91347|543|561|{ECOLI}\tB|P|G|E|E|E|E. coli\t60\n"
+                    f"{PHAGE_T4}\tspecies\t||||||{PHAGE_T4}\t||||||Escherichia phage T4\t40\n")
+    return path
+
+
+def test_validator_names_the_option_that_adds_the_superkingdom_of_viruses(validator, gold_without_viruses):
+    ok, errors, warnings, _ = validator.validate_bioboxes(gold_without_viruses)
+    assert ok, errors  # legitimate for some taxa, so not an error
+    found = [warning for warning in warnings if "empty first TAXPATH element" in warning]
+    assert len(found) == 1
+    assert "[s] 1 row(s)" in found[0] and str(PHAGE_T4) in found[0] and "--fill-higher-ranks" in found[0]
+
+
+@pytest.mark.parametrize("fill, expected", [(True, {2: 60.0, VIRUSES: 40.0}), (False, {2: 60.0})])
+def test_only_fill_higher_ranks_adds_the_superkingdom_of_viruses(fixer, validator, viral_taxonomy, gold_without_viruses,
+                                                                 tmp_path, fill, expected):
+    out = tmp_path / "gold.bioboxes"
+    fixer.fix_gold_standard(gold_without_viruses, out, None, fixer.DEFAULT_RANKS, viral_taxonomy,
+                            fill, False, "NCBI", "0.9.1")
+    _, rows = read_profile(out)
+    assert superkingdoms(rows) == expected
+    _, _, warnings, _ = validator.validate_bioboxes(out)
+    assert not any("empty first TAXPATH element" in warning for warning in warnings)

@@ -10,7 +10,8 @@ Checks performed per sample block:
   * ranks restricted to the OPAL-supported CAMI ranks
   * TAXID / PERCENTAGE value types and ranges
   * TAXPATH structure (pipe separated integers, empty fields allowed for
-    missing ranks, last element equals TAXID) and TAXPATHSN length
+    missing ranks, last element equals TAXID) and TAXPATHSN length; NCBI rows without a
+    superkingdom give a warning
   * CAMI strain identifiers N.M (e.g. 1121391.1) only at strain rank
   * duplicated TAXIDs within a sample
   * content that is well formed but stops OPAL 1.0.13
@@ -122,6 +123,7 @@ def validate_block(block: ProfileBlock, errors: List[str], warnings: List[str], 
     unsupported_ranks = set()
     not_in_header_ranks = set()
     name_mismatches: List[int] = []
+    no_superkingdom: List[str] = []
     only_strain_ids = ncbi  # until a taxon with an NCBI taxonomy ID is found
 
     for lineno, row in zip(block.line_numbers, block.rows):
@@ -166,10 +168,15 @@ def validate_block(block: ProfileBlock, errors: List[str], warnings: List[str], 
                     f"{prefix}Line {lineno}: last TAXPATH element ({parts[-1] or '<empty>'}) does not match TAXID ({taxid})"
                 )
             if len(parts) == 2 and parts[0] in ("", parts[1]):
+                hint = ("" if parts[0] or not ncbi else
+                        ". If the taxon has a superkingdom (e.g. viruses), add it with fix_gold_standard.py "
+                        "--fill-higher-ranks")
                 errors.append(
                     f"{prefix}Line {lineno}: TAXPATH {taxpath} has two elements and an empty first element or a "
-                    f"repeated ID, which OPAL cannot read"
+                    f"repeated ID, which OPAL cannot read{hint}"
                 )
+            if ncbi and len(parts) > 1 and not parts[0] and header_ranks[:1] == ["superkingdom"]:
+                no_superkingdom.append(f"{taxid} (line {lineno})")
             if header_ranks and rank in header_ranks and len(parts) != header_ranks.index(rank) + 1:
                 # Full NCBI lineages are tolerated by OPAL but are not CAMI conformant
                 warnings.append(
@@ -195,6 +202,15 @@ def validate_block(block: ProfileBlock, errors: List[str], warnings: List[str], 
         except ValueError:
             errors.append(f"{prefix}Line {lineno}: PERCENTAGE is not a number: {percentage}")
 
+    if no_superkingdom:
+        # First in the list, because main() prints a limited number of warnings
+        warnings.insert(0, (
+            f"{prefix}{len(no_superkingdom)} row(s) with an empty first TAXPATH element, i.e. without a superkingdom: "
+            f"{', '.join(no_superkingdom[:3])}{', ...' if len(no_superkingdom) > 3 else ''}. Gold standards made with "
+            f"fix_gold_standard.py 1.5.0 or earlier may lack the superkingdom row of viruses, so that correct predictions "
+            f"count as false positives at this rank. fix_gold_standard.py --fill-higher-ranks adds the row; without "
+            f"this option only TAXPATH is completed. Taxa without a superkingdom in the NCBI taxonomy need no change"
+        ))
     if name_mismatches:
         # OPAL uses TAXPATHSN for labels only; strain rows of CAMI II omit the strain name
         warnings.append(

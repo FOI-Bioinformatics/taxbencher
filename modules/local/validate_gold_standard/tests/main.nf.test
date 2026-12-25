@@ -54,6 +54,80 @@ nextflow_process {
 
     }
 
+    test("validate gold standard - file name with parentheses") {
+
+        when {
+            process {
+                """
+                def gold = file("\${workDir}/gold(1).bioboxes")
+                file('${projectDir}/assets/test_data/gold_standard_realistic.bioboxes', checkIfExists: true).copyTo(gold)
+                input[0] = gold
+                input[1] = ['test1']
+                input[2] = []
+                """
+            }
+        }
+
+        then {
+            assertAll(
+                { assert process.success },
+                { assert path(process.out.report.get(0)).fileName.toString() == 'gold_1__validation.txt' },
+                { assert !path(process.out.report.get(0)).parent.resolve('PWNED').exists() }
+            )
+        }
+
+    }
+
+    test("validate gold standard - shell commands in the file name are not executed") {
+
+        when {
+            process {
+                """
+                def gold = file("\${workDir}/a;id>PWNED;.bioboxes")
+                file('${projectDir}/assets/test_data/gold_standard_realistic.bioboxes', checkIfExists: true).copyTo(gold)
+                input[0] = gold
+                input[1] = ['test1']
+                input[2] = []
+                """
+            }
+        }
+
+        then {
+            assertAll(
+                { assert process.success },
+                { assert path(process.out.report.get(0)).fileName.toString() == 'a_id_PWNED__validation.txt' },
+                { assert !path(process.out.report.get(0)).parent.resolve('PWNED').exists() }
+            )
+        }
+
+    }
+
+    test("validate gold standard - shell commands in the file name are not executed - stub") {
+
+        options "-stub"
+
+        when {
+            process {
+                """
+                def gold = file("\${workDir}/a;id>PWNED;.bioboxes")
+                file('${projectDir}/assets/test_data/gold_standard_realistic.bioboxes', checkIfExists: true).copyTo(gold)
+                input[0] = gold
+                input[1] = ['test1']
+                input[2] = []
+                """
+            }
+        }
+
+        then {
+            assertAll(
+                { assert process.success },
+                { assert path(process.out.report.get(0)).fileName.toString() == 'a_id_PWNED__validation.txt' },
+                { assert !path(process.out.report.get(0)).parent.resolve('PWNED').exists() }
+            )
+        }
+
+    }
+
     // Negative tests
 
     test("validate gold standard - sample id missing from gold standard should fail") {

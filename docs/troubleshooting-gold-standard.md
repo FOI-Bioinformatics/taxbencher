@@ -40,7 +40,7 @@ python3 bin/fix_gold_standard.py \
 **Error:**
 
 ```
-CRITICAL: Data contains unsupported ranks for OPAL: ['cellular root', 'domain', 'no rank', 'root', 'unknown']
+[my_sample] Data contains ranks unsupported by OPAL: ['cellular root', 'domain', 'no rank', 'root', 'unknown']. Use fix_gold_standard.py to drop or remap them.
 ```
 
 **Cause:** OPAL only supports standard CAMI ranks: `superkingdom`, `phylum`, `class`, `order`, `family`, `genus`, `species`, `strain`
@@ -139,6 +139,30 @@ remain, and the validator reports them as a warning. With `--fill-higher-ranks` 
 ranks, unless an ancestor is listed. With `--renormalise` the strain rank of such a sample is not rescaled. As for all
 rows, zero abundances and columns such as `_CAMI_GENOMEID` are not written.
 
+### Issue 2g: Viruses without a superkingdom
+
+**Warning:**
+
+```
+[my_sample] 1 row(s) with an empty first TAXPATH element, i.e. without a superkingdom: 10665 (line 9). ...
+```
+
+**Cause:** Current NCBI taxdumps rank Viruses as `acellular root`. `fix_gold_standard.py --fill-higher-ranks` up to
+version 1.5.0 did not map this rank to `superkingdom`, so its output has no superkingdom row for viruses. Predictions
+now have this row, and correct ones would count as false positives at superkingdom rank. A path of two elements, such
+as `|2732396`, is an error, because OPAL cannot read it.
+
+**Fix:** Repair the file with `--fill-higher-ranks`. Without this option the script only completes `TAXPATH`: the
+warning disappears, but the superkingdom row is still missing.
+
+```bash
+python3 bin/fix_gold_standard.py -i gold_standard.bioboxes \
+  -o gold_standard_fixed.bioboxes --taxdump taxdump.tar.gz --fill-higher-ranks
+```
+
+The option adds missing entries at all higher ranks, not only for viruses. The warning does not stop the pipeline;
+taxa that have no superkingdom in the NCBI taxonomy need no change.
+
 ### CAMI gold standards
 
 Two files distributed with OPAL were tested: CAMI I high complexity (`gs_cami_i_hc`) and CAMI II mouse gut
@@ -222,6 +246,7 @@ nextflow run . \
 - TAXPATH format validation
 - TAXPATHSN/TAXPATH element count matching (warning)
 - Missing @TaxonomyID (warning)
+- Rows without a superkingdom in TAXPATH (warning)
 
 **Statistics:**
 

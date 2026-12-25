@@ -23,7 +23,8 @@ process VALIDATE_GOLD_STANDARD {
 
     script:
     def args = task.ext.args ?: ''
-    def prefix = task.ext.prefix ?: gold_standard.baseName
+    // baseName is a plain string: unlike the path, it is not escaped for the shell
+    def prefix = task.ext.prefix ?: gold_standard.baseName.replaceAll(/[^A-Za-z0-9._-]|^-/, '_')
     def ids = sample_ids instanceof List ? sample_ids : [sample_ids]
     def sample_args = ids.collect { id -> "--sample-id '${id}'" }.join(' ')
     def taxdump_arg = taxdump ? "--taxdump ${taxdump}" : ''
@@ -39,13 +40,14 @@ process VALIDATE_GOLD_STANDARD {
         cat ${prefix}_validation.txt >&2
         echo "" >&2
         echo "See docs/troubleshooting-gold-standard.md; bin/fix_gold_standard.py can repair most issues." >&2
+        echo "Entries missing at higher ranks, such as the superkingdom of viruses, are only added with its option --fill-higher-ranks." >&2
         exit \$status
     fi
     echo "[VALIDATE_GOLD_STANDARD] ${gold_standard} is a valid CAMI profile for sample(s): ${ids.join(', ')}" >&2
     """
 
     stub:
-    def prefix = task.ext.prefix ?: gold_standard.baseName
+    def prefix = task.ext.prefix ?: gold_standard.baseName.replaceAll(/[^A-Za-z0-9._-]|^-/, '_')
     """
     echo "stub validation" > ${prefix}_validation.txt
     """
