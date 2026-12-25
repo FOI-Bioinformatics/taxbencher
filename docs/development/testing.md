@@ -935,7 +935,7 @@ nf-test test modules/local/taxpasta_to_bioboxes/tests/ --profile conda
 
 ### 4. NCBI Taxonomy Download
 
-**Issue**: Without a taxdump, every conversion downloads the current NCBI taxdump (~80 MB)
+**Issue**: Without a taxdump, the pipeline downloads the current NCBI taxdump (~80 MB) in every run
 
 **Solution**: Tests always pass the reduced archive `assets/test_data/taxonomy/taxdump.tar.gz` (through
 `PREPARE_TAXDUMP` or `--taxdump`), so they run offline and deterministically

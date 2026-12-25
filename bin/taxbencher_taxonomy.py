@@ -19,6 +19,7 @@ treated alike.
 Command line (used by the PREPARE_TAXDUMP module)::
 
     taxbencher_taxonomy.py extract taxdump.tar.gz taxdump/
+    taxbencher_taxonomy.py download taxdump/
 """
 
 import argparse
@@ -26,11 +27,15 @@ import logging
 import shutil
 import sys
 import tarfile
+import tempfile
+import urllib.request
 import zipfile
 from pathlib import Path
 from typing import Dict, List, Optional, Sequence, Tuple, Union
 
 __version__ = "1.0.0"
+
+NCBI_TAXDUMP_URL = "https://ftp.ncbi.nlm.nih.gov/pub/taxonomy/taxdump.tar.gz"
 
 REQUIRED_DMP = ("nodes.dmp", "names.dmp")
 OPTIONAL_DMP = ("merged.dmp",)
@@ -138,6 +143,23 @@ def extract_taxdump(archive: PathLike, dest: PathLike) -> Path:
     return dest
 
 
+def download_taxdump(dest: PathLike) -> Path:
+    """Download the current NCBI taxdump and extract it to ``dest``; the archive is not kept."""
+    dest = Path(dest)
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=dest.parent) as tmp:
+        archive = Path(tmp) / "taxdump.tar.gz"
+        logging.info(f"Downloading {NCBI_TAXDUMP_URL}")
+        try:
+            # urlretrieve raises an error when the transfer ends early
+            urllib.request.urlretrieve(NCBI_TAXDUMP_URL, archive)
+        except OSError as exc:
+            raise RuntimeError(
+                f"could not download {NCBI_TAXDUMP_URL} ({exc}); download it separately and pass it with --taxdump"
+            ) from exc
+        return extract_taxdump(archive, dest)
+
+
 def taxdump_dir(taxdump: PathLike, workdir: Optional[PathLike] = None) -> Path:
     """Return a directory holding the .dmp files: the path itself or an extracted archive."""
     taxdump = Path(taxdump)
@@ -221,6 +243,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     extract = sub.add_parser("extract", help="Extract nodes/names/merged.dmp from a taxdump archive")
     extract.add_argument("archive", type=Path, help="taxdump.tar.gz, .tgz, .tar or taxdmp_*.zip")
     extract.add_argument("outdir", type=Path, help="Directory to write the .dmp files to")
+    download = sub.add_parser("download", help="Download and extract the current NCBI taxdump")
+    download.add_argument("outdir", type=Path, help="Directory to write the .dmp files to")
     lookup = sub.add_parser("lineage", help="Print the lineage of taxonomy IDs")
     lookup.add_argument("taxdump", type=Path, help="Extracted taxdump directory or archive")
     lookup.add_argument("taxids", type=int, nargs="+")
@@ -228,8 +252,9 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     logging.basicConfig(level=logging.INFO, format="%(levelname)s - %(message)s")
 
     try:
-        if args.command == "extract":
-            directory = extract_taxdump(args.archive, args.outdir)
+        if args.command in ("extract", "download"):
+            directory = (extract_taxdump(args.archive, args.outdir) if args.command == "extract"
+                         else download_taxdump(args.outdir))
             print(f"Extracted {', '.join(sorted(p.name for p in directory.glob('*.dmp')))} to {directory}")
         else:
             resolver = TaxonomyResolver(args.taxdump)

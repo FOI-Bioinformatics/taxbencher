@@ -17,7 +17,7 @@
                 },
                 "PREPARE_TAXDUMP": {
                     "python": "3.12.3",
-                    "taxdump (taxdump.tar.gz) md5": "79849d307630344a7046aaeb5d4e72c6"
+                    "taxdump (taxdump.tar.gz) nodes.dmp md5": "26e930aeeef63e6881e77233ce3b885c"
                 },
                 "TAXPASTA_TO_BIOBOXES": {
                     "pandas": "2.2.2",
@@ -185,7 +185,7 @@
                 },
                 "PREPARE_TAXDUMP": {
                     "python": "3.12.3",
-                    "taxdump (taxdump.tar.gz) md5": "79849d307630344a7046aaeb5d4e72c6"
+                    "taxdump (taxdump.tar.gz) nodes.dmp md5": "26e930aeeef63e6881e77233ce3b885c"
                 },
                 "TAXPASTA_TO_BIOBOXES": {
                     "pandas": "2.2.2",
@@ -353,7 +353,7 @@
                 },
                 "PREPARE_TAXDUMP": {
                     "python": "3.12.3",
-                    "taxdump (taxdump.tar.gz) md5": "79849d307630344a7046aaeb5d4e72c6"
+                    "taxdump (taxdump.tar.gz) nodes.dmp md5": "26e930aeeef63e6881e77233ce3b885c"
                 },
                 "TAXPASTA_STANDARDISE": {
                     "taxpasta": "0.7.0"

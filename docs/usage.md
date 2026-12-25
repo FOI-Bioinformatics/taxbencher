@@ -173,8 +173,9 @@ Converting profiles to CAMI format needs the NCBI taxonomy to build lineages. Pr
 (`taxdump_archive/taxdmp_YYYY-MM-DD.zip`) with `--taxdump`. It is extracted once (`PREPARE_TAXDUMP`:
 `nodes.dmp`, `names.dmp`, `merged.dmp`) and read by every conversion with
 [taxopy](https://github.com/apcamargo/taxopy), so runs are reproducible and need no network access inside
-tasks. Outdated (merged) taxonomy IDs in a profile are replaced by their current ID, so they match the gold
-standard:
+tasks. The gold standard is checked against the same taxonomy. Outdated (merged) taxonomy IDs in a profile
+are replaced by their current ID; in the gold standard they stop the run with an error that names the current
+ID and a repair command (see [gold standard troubleshooting](troubleshooting-gold-standard.md)):
 
 ```bash
 nextflow run FOI-Bioinformatics/taxbencher \
@@ -184,11 +185,17 @@ nextflow run FOI-Bioinformatics/taxbencher \
   --outdir results -profile docker
 ```
 
-Without `--taxdump`, every conversion task downloads the current NCBI taxdump (about 80 MB) and loads it,
-which needs network access and makes results depend on the download date. Loading the full NCBI taxonomy
-takes about 15 s and 3 GB of memory per conversion task. Profiles that already carry taxpasta lineage columns (`taxpasta standardise --taxonomy <dir>
---add-id-lineage --add-rank-lineage --add-lineage`) need no taxonomy database at all; this is also the only
-supported route for `taxonomy_db: GTDB`.
+Without `--taxdump`, `PREPARE_TAXDUMP` downloads the current NCBI taxdump (about 80 MB) once per run and
+shares it between the gold standard check and all conversions. This needs network access and makes results
+depend on the download date; the md5 of `nodes.dmp` is recorded with the software versions in either case.
+Loading the full NCBI taxonomy takes about 15 s and 3 GB of memory per conversion task.
+
+Profiles that already carry taxpasta lineage columns (`taxpasta standardise --taxonomy <dir>
+--add-id-lineage --add-rank-lineage --add-lineage`) need no taxonomy database; this is also the only
+supported route for `taxonomy_db: GTDB`. Both `id_lineage` and `rank_lineage` are required. If all profiles
+have them and `--taxdump` is not set, nothing is downloaded and the taxonomy IDs of the gold standard are not
+checked. The header of remote files is not read, so remote NCBI profiles always lead to a download. Taxonomy
+IDs in lineage columns are used as they are: merged IDs are not translated there.
 
 ### Abundance semantics
 

@@ -6,19 +6,7 @@ import zipfile
 
 import pytest
 
-from conftest import read_profile
-
-ECOLI = 562
-OUTDATED_ECOLI = 99999562  # not in the reduced taxonomy; merged into 562 below
-
-
-@pytest.fixture
-def merged_taxonomy(taxonomy_dir, tmp_path):
-    """Copy of the reduced taxdump whose merged.dmp maps OUTDATED_ECOLI to E. coli."""
-    directory = tmp_path / "taxdump_merged"
-    shutil.copytree(taxonomy_dir, directory)
-    (directory / "merged.dmp").write_text(f"{OUTDATED_ECOLI}\t|\t{ECOLI}\t|\n")
-    return directory
+from conftest import ECOLI, OUTDATED_ECOLI, TAXDUMP, read_profile
 
 
 def test_lineage_is_root_first(taxonomy, taxonomy_dir):
@@ -78,6 +66,21 @@ def test_cli_extract(taxonomy, taxdump, tmp_path, capsys):
     assert taxonomy.main(["extract", str(taxdump), str(tmp_path / "td")]) == 0
     assert (tmp_path / "td" / "names.dmp").is_file()
     assert taxonomy.main(["extract", str(tmp_path / "missing.tar.gz"), str(tmp_path / "x")]) == 1
+
+
+def test_download_extracts_and_removes_the_archive(taxonomy, tmp_path, monkeypatch):
+    monkeypatch.setattr(taxonomy, "NCBI_TAXDUMP_URL", TAXDUMP.as_uri())
+    dest = tmp_path / "taxdump"
+    assert taxonomy.main(["download", str(dest)]) == 0
+    assert sorted(p.name for p in dest.iterdir()) == ["merged.dmp", "names.dmp", "nodes.dmp"]
+    assert [p.name for p in tmp_path.iterdir()] == ["taxdump"]
+    assert taxonomy.TaxonomyResolver(dest).resolve(ECOLI).taxids[-1] == ECOLI
+
+
+def test_download_reports_failure(taxonomy, tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(taxonomy, "NCBI_TAXDUMP_URL", (tmp_path / "missing.tar.gz").as_uri())
+    assert taxonomy.main(["download", str(tmp_path / "taxdump")]) == 1
+    assert "--taxdump" in capsys.readouterr().err
 
 
 def test_converter_places_merged_taxid_on_current_node(converter, merged_taxonomy, tmp_path):

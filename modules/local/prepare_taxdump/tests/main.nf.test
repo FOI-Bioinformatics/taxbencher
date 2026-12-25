@@ -55,6 +55,29 @@ nextflow_process {
 
     }
 
+    // The download itself needs network access; it is covered by unit tests with a local URL
+
+    test("prepare taxdump - no archive - stub") {
+
+        options "-stub"
+
+        when {
+            process {
+                """
+                input[0] = []
+                """
+            }
+        }
+
+        then {
+            assertAll(
+                { assert process.success },
+                { assert snapshot(process.out).match() }
+            )
+        }
+
+    }
+
     test("prepare taxdump - missing archive should fail") {
 
         when {

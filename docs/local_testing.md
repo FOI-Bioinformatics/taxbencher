@@ -84,11 +84,11 @@ at cami_opal/plots.py:382 in spider_plot
 
 ### 3. NCBI Taxonomy Download
 
-**Issue**: Without `--taxdump`, every `TAXPASTA_TO_BIOBOXES` task downloads the current NCBI taxdump (~80 MB).
+**Issue**: Without `--taxdump`, `PREPARE_TAXDUMP` downloads the current NCBI taxdump (~80 MB) once per run.
 This needs network access and makes lineages depend on the download date.
 
 **Solution**: Pass a pinned archive with `--taxdump taxdump.tar.gz`; the pipeline extracts it once
-(`PREPARE_TAXDUMP`) and shares it between all conversions, which read it with taxopy. The test profiles use the
+(`PREPARE_TAXDUMP`) and shares it between the gold standard check and all conversions, which read it with taxopy. The test profiles use the
 reduced archive in `assets/test_data/taxonomy/`. Alternatively run `taxpasta standardise` with
 `--taxonomy <dir> --add-id-lineage --add-rank-lineage --add-lineage`; profiles with lineage columns are
 converted without taxonomy lookups.

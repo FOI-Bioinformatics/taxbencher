@@ -15,6 +15,7 @@ nextflow_process {
                 """
                 input[0] = file('${projectDir}/assets/test_data/gold_standard_realistic.bioboxes', checkIfExists: true)
                 input[1] = ['test1']
+                input[2] = []
                 """
             }
         }
@@ -39,6 +40,7 @@ nextflow_process {
                 """
                 input[0] = file('${projectDir}/assets/test_data/gold_standard.bioboxes', checkIfExists: true)
                 input[1] = ['test_sample']
+                input[2] = []
                 """
             }
         }
@@ -61,6 +63,7 @@ nextflow_process {
                 """
                 input[0] = file('${projectDir}/assets/test_data/gold_standard_realistic.bioboxes', checkIfExists: true)
                 input[1] = ['test1', 'not_in_gold_standard']
+                input[2] = []
                 """
             }
         }
@@ -78,12 +81,70 @@ nextflow_process {
                 """
                 input[0] = file('${moduleDir}/testdata/invalid_rank_sums.bioboxes', checkIfExists: true)
                 input[1] = ['bad']
+                input[2] = []
                 """
             }
         }
 
         then {
             assert process.failed
+        }
+
+    }
+
+    test("validate gold standard - merged taxonomy ID should fail and name the current ID") {
+
+        when {
+            process {
+                """
+                def taxdump = file("\${workDir}/taxdump_merged")
+                taxdump.mkdirs()
+                taxdump.resolve('nodes.dmp').text = '562\\t|\\t561\\t|\\tspecies\\t|\\n'
+                taxdump.resolve('merged.dmp').text = '99999562\\t|\\t562\\t|\\n'
+                input[0] = file('${moduleDir}/testdata/merged_taxid.bioboxes', checkIfExists: true)
+                input[1] = ['merged']
+                input[2] = taxdump
+                """
+            }
+        }
+
+        then {
+            assertAll(
+                { assert process.failed },
+                { assert (process.stdout + process.stderr).join('\n').contains('99999562 -> 562') }
+            )
+        }
+
+    }
+
+    test("validate gold standard - valid file with taxdump") {
+
+        setup {
+            run("PREPARE_TAXDUMP") {
+                script "../../prepare_taxdump/main.nf"
+                process {
+                    """
+                    input[0] = file('${projectDir}/assets/test_data/taxonomy/taxdump.tar.gz', checkIfExists: true)
+                    """
+                }
+            }
+        }
+
+        when {
+            process {
+                """
+                input[0] = file('${projectDir}/assets/test_data/gold_standard_realistic.bioboxes', checkIfExists: true)
+                input[1] = ['test1']
+                input[2] = PREPARE_TAXDUMP.out.taxdump
+                """
+            }
+        }
+
+        then {
+            assertAll(
+                { assert process.success },
+                { assert !path(process.out.report.get(0)).text.contains('taxonomy ID(s)') }
+            )
         }
 
     }

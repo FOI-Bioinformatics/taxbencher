@@ -10,6 +10,7 @@ process VALIDATE_GOLD_STANDARD {
     input:
     path gold_standard
     val  sample_ids          // list of sample IDs that must be present as @SampleID blocks
+    path taxdump             // optional: extracted taxdump directory from PREPARE_TAXDUMP, or []
 
     output:
     path gold_standard        , emit: gold_standard   // the same file, emitted after successful validation
@@ -25,10 +26,12 @@ process VALIDATE_GOLD_STANDARD {
     def prefix = task.ext.prefix ?: gold_standard.baseName
     def ids = sample_ids instanceof List ? sample_ids : [sample_ids]
     def sample_args = ids.collect { id -> "--sample-id '${id}'" }.join(' ')
+    def taxdump_arg = taxdump ? "--taxdump ${taxdump}" : ''
     """
     # Validate the CAMI profiling format (per-rank sums, TAXPATH structure, required headers)
     # and make sure every sample of the samplesheet has a gold standard block.
-    if ! validate_bioboxes.py --strict ${sample_args} ${args} ${gold_standard} > ${prefix}_validation.txt 2>&1; then
+    # With a taxdump, merged taxonomy IDs are errors and unknown ones are warnings.
+    if ! validate_bioboxes.py --strict ${sample_args} ${taxdump_arg} ${args} ${gold_standard} > ${prefix}_validation.txt 2>&1; then
         echo "ERROR: gold standard ${gold_standard} failed validation:" >&2
         cat ${prefix}_validation.txt >&2
         echo "" >&2

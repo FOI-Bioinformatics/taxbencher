@@ -85,7 +85,7 @@ nextflow run . \
 
 ```
 VALIDATE_GOLD_STANDARD ─┐
-Input → TAXPASTA_STANDARDISE* → TAXPASTA_TO_BIOBOXES (+ PREPARE_TAXDUMP from --taxdump) →
+Input → TAXPASTA_STANDARDISE* → TAXPASTA_TO_BIOBOXES (+ PREPARE_TAXDUMP, shared with the gold standard check) →
 Group by sample_id → OPAL_PER_SAMPLE → COMPARATIVE_ANALYSIS → BENCHMARK_SUMMARY → MULTIQC
 ```
 
@@ -110,7 +110,9 @@ values are cumulative already (`--abundance-mode clade`, chosen from the classif
 follow the same per-rank convention and their `@SampleID` must equal the samplesheet `sample_id` (checked at start).
 
 **Taxonomy**: `--taxdump taxdump.tar.gz` is extracted once (`PREPARE_TAXDUMP`) and read with taxopy by all
-conversions (`bin/taxbencher_taxonomy.py`; merged taxids are translated to their current ID). Tests use the
+conversions (`bin/taxbencher_taxonomy.py`; merged taxids are translated to their current ID). The gold standard is
+checked against the same taxdump (merged taxids are errors, unknown ones warnings). Without `--taxdump` the current
+taxdump is downloaded once if any NCBI profile lacks `id_lineage`/`rank_lineage` columns. Tests use the
 reduced archive in `assets/test_data/taxonomy/` (offline, deterministic).
 
 ### Directory Structure
@@ -137,8 +139,8 @@ See [docs/development/architecture.md](docs/development/architecture.md) for det
 
 ### PREPARE_TAXDUMP
 
-**Purpose**: Extracts `nodes.dmp`, `names.dmp` and `merged.dmp` once from `--taxdump` (tar.gz or zip)
-**Output**: `taxdump/` directory passed to every TAXPASTA_TO_BIOBOXES task
+**Purpose**: Extracts `nodes.dmp`, `names.dmp` and `merged.dmp` once from `--taxdump` (tar.gz or zip), or downloads them
+**Output**: `taxdump/` directory passed to VALIDATE_GOLD_STANDARD and every TAXPASTA_TO_BIOBOXES task
 
 ### TAXPASTA_TO_BIOBOXES
 

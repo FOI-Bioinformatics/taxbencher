@@ -81,7 +81,7 @@ TAXPASTA_TO_BIOBOXES(ch_taxpasta, PREPARE_TAXDUMP.out.taxdump)
 ## Notes
 
 - Without a taxdump (and without lineage columns) the script downloads the current NCBI taxdump (~80 MB) in every
-  task; pass `--taxdump` to the pipeline for reproducible, offline runs.
+  task. The pipeline avoids this by running `PREPARE_TAXDUMP` once; pass `--taxdump` for reproducible, offline runs.
 - Loading the full NCBI taxonomy takes about 15 s and 3 GB of memory per task (the `process_single` label
   provides 6 GB).
 

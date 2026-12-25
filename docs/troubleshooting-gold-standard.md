@@ -82,6 +82,41 @@ The pipeline therefore refuses to start when a `sample_id` from the samplesheet 
 gold standard. Multi-sample gold standards (several `@SampleID` blocks in one file, separated by their own
 header lines) are supported; validate them with `validate_bioboxes.py --sample-id <id> ...`.
 
+### Issue 2e: Merged or unknown taxonomy IDs
+
+**Error:**
+
+```
+1 taxonomy ID(s) were merged into another ID and cannot match the predictions: 469598 -> 562. Replace them by the current ID, ...
+```
+
+**Cause:** NCBI merges taxonomy IDs over time. Outdated IDs in predictions are translated to the current ID, so
+an outdated ID in the gold standard would make a correct prediction count as an error. The pipeline does not
+change the gold standard by itself.
+
+**Fix:** Run the command given in the error message, or the equivalent below, and use the new file as
+`--gold_standard`. The script needs Python with taxopy.
+
+```bash
+python3 bin/fix_gold_standard.py -i gold_standard.bioboxes \
+  -o gold_standard_fixed.bioboxes --taxdump taxdump.tar.gz
+```
+
+Check its messages before using the result: rows with unknown taxonomy IDs are dropped, as are rows whose current
+taxon has no node at the stated rank (for example a strain that was merged into its species).
+
+Taxonomy IDs that are not in the taxdump (deleted, or newer than the taxdump) only give a warning in
+`validation/<gold_standard>_validation.txt`. Such taxa cannot be matched by predictions converted with the same
+taxdump. To run the check outside the pipeline, extract the archive first:
+
+```bash
+python3 bin/taxbencher_taxonomy.py extract taxdump.tar.gz taxdump
+python3 bin/validate_bioboxes.py gold_standard.bioboxes --taxdump taxdump
+```
+
+The check applies to gold standards with an `@TaxonomyID` starting with `NCBI`, and only when the pipeline
+prepares a taxdump (see [usage](usage.md#taxonomy-database---taxdump)).
+
 ### Issue 3: Missing Required Headers
 
 **Error:**

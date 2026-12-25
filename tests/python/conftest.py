@@ -1,6 +1,7 @@
 """Shared fixtures for the Python unit tests of the pipeline's bin/ scripts."""
 
 import importlib.util
+import shutil
 import sys
 from pathlib import Path
 
@@ -10,6 +11,9 @@ ROOT = Path(__file__).resolve().parents[2]
 BIN = ROOT / "bin"
 TEST_DATA = ROOT / "assets" / "test_data"
 TAXDUMP = TEST_DATA / "taxonomy" / "taxdump.tar.gz"
+
+ECOLI = 562
+OUTDATED_ECOLI = 99999562  # not in the reduced taxonomy; merged into 562 by merged_taxonomy
 
 
 def load_script(name: str):
@@ -41,6 +45,15 @@ def taxonomy():
 def taxonomy_dir(tmp_path_factory, taxdump, taxonomy) -> Path:
     """The reduced taxdump extracted once per session (nodes.dmp, names.dmp, merged.dmp)."""
     return taxonomy.extract_taxdump(taxdump, tmp_path_factory.mktemp("taxdump"))
+
+
+@pytest.fixture
+def merged_taxonomy(taxonomy_dir, tmp_path):
+    """Copy of the reduced taxdump whose merged.dmp maps OUTDATED_ECOLI to E. coli."""
+    directory = tmp_path / "taxdump_merged"
+    shutil.copytree(taxonomy_dir, directory)
+    (directory / "merged.dmp").write_text(f"{OUTDATED_ECOLI}\t|\t{ECOLI}\t|\n")
+    return directory
 
 
 @pytest.fixture(scope="session")

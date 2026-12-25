@@ -25,6 +25,23 @@ include { taxpastaProfilers      } from '../subworkflows/local/utils_nfcore_taxb
 */
 
 //
+// Column names in the header row of a .tsv/.txt file, or null if the header is not read:
+// remote files are not opened, and a local file may be empty or unreadable.
+//
+def profileColumns(input_file) {
+    if (input_file.toString() ==~ /^[a-zA-Z][a-zA-Z0-9+.-]*:\/\/.*/ ) {
+        return null
+    }
+    def header = null
+    try {
+        input_file.withReader { reader -> header = reader.readLine() }
+    } catch (Exception e) {
+        log.warn "[TAXBENCHER] Could not read header of ${input_file}: ${e.message}; assuming taxpasta format"
+    }
+    return header == null ? null : header.split('\t').toList()
+}
+
+//
 // Decide whether an input file is already a taxpasta standardised profile.
 // A .tsv/.txt file whose header row contains the 'taxonomy_id' and 'count' columns is
 // considered standardised; anything else is sent through taxpasta (DIAMOND and MEGAN6
@@ -36,21 +53,25 @@ def isStandardisedProfile(input_file) {
     if (!(name.endsWith('.tsv') || name.endsWith('.txt'))) {
         return false
     }
-    if (input_file.toString() ==~ /^[a-zA-Z][a-zA-Z0-9+.-]*:\/\/.*/ ) {
+    def columns = profileColumns(input_file)?.collect { column -> column.trim().toLowerCase() }
+    return columns == null || (columns.contains('taxonomy_id') && columns.contains('count'))
+}
+
+//
+// Decide whether the conversion of an input file looks up lineages in an NCBI taxdump.
+// GTDB profiles never do. NCBI profiles do unless they carry both lineage columns that
+// bin/taxpasta_to_bioboxes.py requires (LineageColumnResolver.available); raw profiler
+// output never has them, and a header that is not read counts as lacking them.
+//
+def needsTaxdump(meta, input_file) {
+    if (meta.taxonomy_db == 'GTDB') {
+        return false
+    }
+    if (!isStandardisedProfile(input_file)) {
         return true
     }
-    def header = null
-    try {
-        input_file.withReader { reader -> header = reader.readLine() }
-    } catch (Exception e) {
-        log.warn "[TAXBENCHER] Could not read header of ${input_file}: ${e.message}; assuming taxpasta format"
-        return true
-    }
-    if (header == null) {
-        return true
-    }
-    def columns = header.split('\t').collect { column -> column.trim().toLowerCase() }
-    return columns.contains('taxonomy_id') && columns.contains('count')
+    def columns = profileColumns(input_file) ?: []
+    return !columns.containsAll(['id_lineage', 'rank_lineage'])
 }
 
 /*
@@ -76,11 +97,23 @@ workflow TAXBENCHER {
     def ch_multiqc_files = channel.empty()
 
     //
-    // MODULE: Validate the gold standard (CAMI format, per-rank sums, one @SampleID block per sample)
+    // MODULE: Prepare one NCBI taxdump for the gold standard check and the lineage lookups of every
+    // conversion: the --taxdump archive if given, otherwise a download ([]) if any profile needs it.
+    // The result is a value channel holding the directory, or [] when no taxdump was prepared.
+    //
+    def ch_taxdump_request = ch_taxdump
+        .concat(ch_input.filter { meta, input_file -> needsTaxdump(meta, input_file) }.map { _meta, _file -> [] })
+        .take(1)
+    PREPARE_TAXDUMP(ch_taxdump_request)
+    def ch_taxonomy = PREPARE_TAXDUMP.out.taxdump.toList().map { dirs -> dirs ? dirs[0] : [] }
+
+    //
+    // MODULE: Validate the gold standard (CAMI format, per-rank sums, one @SampleID block per sample,
+    // no merged taxonomy IDs)
     // Downstream processes use the validated file so that OPAL never runs on a malformed gold standard.
     //
     def ch_sample_ids = ch_input.map { meta, _file -> meta.sample_id }.unique().collect()
-    VALIDATE_GOLD_STANDARD(ch_gold_standard, ch_sample_ids)
+    VALIDATE_GOLD_STANDARD(ch_gold_standard, ch_sample_ids, ch_taxonomy)
     def ch_gold_standard_validated = VALIDATE_GOLD_STANDARD.out.gold_standard
 
     //
@@ -133,13 +166,6 @@ workflow TAXBENCHER {
 
     def ch_taxpasta = ch_branched.standardised
         .mix(TAXPASTA_STANDARDISE.out.standardised)
-
-    //
-    // MODULE: Extract the pinned taxdump once (optional) for the taxopy lookups of every conversion.
-    // Without --taxdump, each TAXPASTA_TO_BIOBOXES task downloads the current NCBI taxdump.
-    //
-    PREPARE_TAXDUMP(ch_taxdump)
-    def ch_taxonomy = PREPARE_TAXDUMP.out.taxdump.toList().map { dirs -> dirs ? dirs[0] : [] }
 
     //
     // MODULE: Convert taxpasta profiles to CAMI Bioboxes format

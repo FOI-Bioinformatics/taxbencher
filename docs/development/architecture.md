@@ -18,11 +18,11 @@ This document describes the technical architecture of the taxbencher pipeline, i
 ```
 Input: Raw profiler outputs OR taxpasta TSV files + gold standard bioboxes (+ optional --taxdump)
     ↓
-[VALIDATE_GOLD_STANDARD] - CAMI format and per-rank checks, one @SampleID block per sample
+[PREPARE_TAXDUMP] - Extract --taxdump once, or download the current NCBI taxdump if a profile needs it
+    ↓
+[VALIDATE_GOLD_STANDARD] - CAMI format, per-rank and taxonomy ID checks, one @SampleID block per sample
     ↓
 [TAXPASTA_STANDARDISE] - Standardise raw profiler outputs (automatic, header/extension based)
-    ↓
-[PREPARE_TAXDUMP] - Extract the pinned NCBI taxdump once from --taxdump
     ↓
 [TAXPASTA_TO_BIOBOXES] - Convert to CAMI format (per-rank clade abundances, direct/clade count modes)
     ↓

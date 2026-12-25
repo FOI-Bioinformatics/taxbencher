@@ -49,7 +49,7 @@ input:
       type: directory
       description: |
         Optional NCBI taxdump directory (nodes.dmp, names.dmp, merged.dmp) prepared by PREPARE_TAXDUMP
-        from a pinned taxdump archive. Pass [] when the input carries taxpasta lineage columns (without
+        from a taxdump archive or a download. Pass [] when the input carries taxpasta lineage columns (without
         either, the current NCBI taxdump is downloaded at run time).
       pattern: "taxdump"
 output:

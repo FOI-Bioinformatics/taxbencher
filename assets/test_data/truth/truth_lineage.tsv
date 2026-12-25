@@ -1,0 +1,16 @@
+@SampleID:sample_a
+@Version:0.9.1
+@Ranks:superkingdom|phylum|class|order|family|genus|species|strain
+@TaxonomyID:NCBI
+@@TAXID	RANK	PERCENTAGE
+562	species	60
+1280	species	35
+2173	species	5
+@SampleID:sample_b
+@Version:0.9.1
+@Ranks:superkingdom|phylum|class|order|family|genus|species|strain
+@TaxonomyID:NCBI
+@@TAXID	RANK	PERCENTAGE
+562	species	50
+1280	species	40
+2173	species	10

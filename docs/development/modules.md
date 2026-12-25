@@ -20,7 +20,7 @@ This document provides detailed specifications for all modules in the taxbencher
 | ---------------------- | ----------------------------------------------------------- | ------------- | ----------------------------------- |
 | VALIDATE_GOLD_STANDARD | Validate gold standard CAMI profile before evaluation       | ✅ Production | Biocontainer (python)               |
 | TAXPASTA_STANDARDISE   | Convert raw profiler outputs to taxpasta TSV                | ✅ Production | Biocontainer (taxpasta)             |
-| PREPARE_TAXDUMP        | Extract nodes/names/merged.dmp from a pinned taxdump        | ✅ Production | Biocontainer (taxpasta)             |
+| PREPARE_TAXDUMP        | Extract a pinned taxdump, or download the current one       | ✅ Production | Biocontainer (taxpasta)             |
 | TAXPASTA_TO_BIOBOXES   | Convert taxpasta TSV to CAMI Bioboxes (per-rank abundances) | ✅ Production | Biocontainer (taxpasta: taxopy)     |
 | OPAL_PER_SAMPLE        | Per-sample OPAL evaluation                                  | ✅ Production | Biocontainer (cami-opal)            |
 | COMPARATIVE_ANALYSIS   | Classifier comparison per sample (metrics, PCA, per-taxon)  | ✅ Production | Frozen Wave community (scipy stack) |

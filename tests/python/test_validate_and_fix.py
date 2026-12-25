@@ -1,8 +1,13 @@
 """Unit tests for bin/validate_bioboxes.py and bin/fix_gold_standard.py."""
 
+import re
+import shlex
+import subprocess
+import sys
+
 import pytest
 
-from conftest import rank_sums, read_profile
+from conftest import BIN, OUTDATED_ECOLI, rank_sums, read_profile
 
 HEADER = "@SampleID:{sid}\n@Version:0.9.1\n@Ranks:superkingdom|phylum|class|order|family|genus|species|strain\n@TaxonomyID:NCBI\n"
 
@@ -171,9 +176,91 @@ def test_fix_rejects_nan_and_negative_percentages(fixer, tmp_path):
 
 
 def test_validate_taxpasta_accepts_unclassified_and_zero_counts(test_data):
-    import subprocess
-    import sys
-    from conftest import BIN
     result = subprocess.run([sys.executable, str(BIN / "validate_taxpasta.py"), "--strict",
                              str(test_data / "taxpasta" / "realistic_kraken2.tsv")], capture_output=True, text=True)
     assert result.returncode == 0, result.stdout + result.stderr
+
+
+# --------------------------------------------------------------------------- taxonomy IDs of the gold standard
+COLUMNS = "@@TAXID\tRANK\tTAXPATH\tTAXPATHSN\tPERCENTAGE\n"
+
+
+def gold_with_taxid(tmp_path, taxid, taxonomy_id="NCBI"):
+    text = HEADER.format(sid="s").replace("@TaxonomyID:NCBI", f"@TaxonomyID:{taxonomy_id}")
+    return write(tmp_path / "gold.bioboxes", text + COLUMNS +
+                 f"{taxid}\tspecies\t2|1224|1236|91347|543|561|{taxid}\t\t100\n")
+
+
+def test_merged_gold_taxid_is_an_error_naming_the_current_id(validator, merged_taxonomy, tmp_path):
+    ok, errors, _, _ = validator.validate_bioboxes(gold_with_taxid(tmp_path, OUTDATED_ECOLI), taxdump=merged_taxonomy)
+    assert not ok
+    assert len(errors) == 1  # one message, although the ID is both TAXID and TAXPATH element
+    assert "99999562 -> 562" in errors[0] and "fix_gold_standard.py" in errors[0]
+
+
+def test_unknown_gold_taxid_is_a_warning(validator, merged_taxonomy, tmp_path):
+    ok, _, warnings, _ = validator.validate_bioboxes(gold_with_taxid(tmp_path, 999999999), taxdump=merged_taxonomy)
+    assert ok
+    assert sum("999999999" in w for w in warnings) == 1
+    # printed first: the report shows a limited number of warnings
+    assert "999999999" in warnings[0]
+
+
+def test_gold_is_not_checked_without_taxdump(validator, tmp_path):
+    ok, *_ = validator.validate_bioboxes(gold_with_taxid(tmp_path, OUTDATED_ECOLI))
+    assert ok
+
+
+@pytest.mark.parametrize("taxonomy_id, checked", [("NCBI_2024-01-01", True), ("ncbi", True), ("GTDB", False)])
+def test_only_ncbi_gold_standards_are_checked(validator, merged_taxonomy, tmp_path, taxonomy_id, checked):
+    gold = gold_with_taxid(tmp_path, OUTDATED_ECOLI, taxonomy_id)
+    _, errors, _, _ = validator.validate_bioboxes(gold, taxdump=merged_taxonomy)
+    assert any("99999562 -> 562" in e for e in errors) is checked
+
+
+def test_gold_without_taxonomy_header_is_checked(validator, merged_taxonomy, tmp_path):
+    gold = gold_with_taxid(tmp_path, OUTDATED_ECOLI)
+    gold.write_text(gold.read_text().replace("@TaxonomyID:NCBI\n", ""))
+    _, errors, _, _ = validator.validate_bioboxes(gold, taxdump=merged_taxonomy)
+    assert any("99999562 -> 562" in e for e in errors)
+
+
+def test_merged_id_in_taxpath_only_is_an_error(validator, merged_taxonomy, tmp_path):
+    gold = write(tmp_path / "gold.bioboxes", HEADER.format(sid="s") + COLUMNS +
+                 f"83333\tstrain\t2|1224|1236|91347|543|561|{OUTDATED_ECOLI}|83333\t\t100\n")
+    ok, errors, _, _ = validator.validate_bioboxes(gold, taxdump=merged_taxonomy)
+    assert not ok and any("99999562 -> 562" in e for e in errors)
+
+
+def test_cami_strain_identifiers_are_not_reported_as_unknown(validator, merged_taxonomy, tmp_path):
+    gold = write(tmp_path / "gold.bioboxes", HEADER.format(sid="s") + COLUMNS +
+                 "562.1\tstrain\t2|1224|1236|91347|543|561|562|562.1\t\t100\n")
+    _, errors, warnings, _ = validator.validate_bioboxes(gold, taxdump=merged_taxonomy)
+    assert not any("not found in the taxdump" in m or "merged" in m for m in errors + warnings)
+
+
+def test_incomplete_taxdump_is_an_error(validator, tmp_path):
+    ok, errors, _, _ = validator.validate_bioboxes(gold_with_taxid(tmp_path, 562), taxdump=tmp_path)
+    assert not ok and any("nodes.dmp" in e for e in errors)
+
+
+def test_printed_repair_command_repairs_the_file(merged_taxonomy, tmp_path):
+    """Run the command from the error message and validate its output against the same taxdump."""
+    folder = tmp_path / "with space"
+    folder.mkdir()
+    gold = gold_with_taxid(folder, OUTDATED_ECOLI)
+
+    def validate(path):
+        return subprocess.run([sys.executable, "-S", str(BIN / "validate_bioboxes.py"), "--strict", str(path),
+                               "--taxdump", str(merged_taxonomy)], capture_output=True, text=True)
+
+    first = validate(gold)
+    assert first.returncode == 1
+    command = shlex.split(re.search(r"python3 (.*fix_gold_standard\.py .*)", first.stdout).group(1))
+    repair = subprocess.run([sys.executable, *command], cwd=tmp_path, capture_output=True, text=True)
+    assert repair.returncode == 0, repair.stdout + repair.stderr
+    fixed = tmp_path / "gold_fixed.bioboxes"
+    second = validate(fixed)
+    assert second.returncode == 0, second.stdout
+    _, rows = read_profile(fixed)
+    assert [(r["TAXID"], r["TAXPATH"]) for r in rows] == [("562", "2|1224|1236|91347|543|561|562")]

@@ -11,7 +11,8 @@ tools:
       description: |
         Pipeline script (bin/validate_bioboxes.py) checking required headers, column layout, OPAL-supported
         ranks, TAXPATH structure, per-rank abundance sums and the presence of a @SampleID block for every
-        sample of the samplesheet. Fails on errors (--strict).
+        sample of the samplesheet. With a taxdump, merged NCBI taxonomy IDs are errors and unknown ones are
+        warnings. Fails on errors (--strict).
       homepage: https://github.com/FOI-Bioinformatics/taxbencher
       documentation: https://github.com/FOI-Bioinformatics/taxbencher/blob/main/docs/troubleshooting-gold-standard.md
       licence: ["MIT"]
@@ -26,6 +27,12 @@ input:
   - sample_ids:
       type: list
       description: Sample IDs from the samplesheet that must each have a matching @SampleID block
+  - taxdump:
+      type: directory
+      description: |
+        Optional NCBI taxdump directory (nodes.dmp, merged.dmp) prepared by PREPARE_TAXDUMP, the same as used
+        for the predictions. Pass [] to skip the taxonomy ID check.
+      pattern: "taxdump"
 output:
   gold_standard:
     - gold_standard:

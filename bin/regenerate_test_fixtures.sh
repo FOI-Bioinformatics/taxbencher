@@ -22,6 +22,7 @@ echo "== gold standards"
 python3 "$BIN/fix_gold_standard.py" -i "$TD/truth/truth_test_sample.tsv"     -o "$TD/gold_standard.bioboxes"           --taxdump "$DB" --fill-higher-ranks
 python3 "$BIN/fix_gold_standard.py" -i "$TD/truth/truth_test_sample_raw.tsv" -o "$TD/gold_standard_raw.bioboxes"       --taxdump "$DB" --fill-higher-ranks
 python3 "$BIN/fix_gold_standard.py" -i "$TD/truth/truth_test1.tsv"           -o "$TD/gold_standard_realistic.bioboxes" --taxdump "$DB" --fill-higher-ranks
+python3 "$BIN/fix_gold_standard.py" -i "$TD/truth/truth_lineage.tsv"         -o "$TD/gold_standard_lineage.bioboxes"   --taxdump "$DB" --fill-higher-ranks
 for f in "$TD"/gold_standard*.bioboxes; do python3 "$BIN/validate_bioboxes.py" --strict --quiet "$f" > /dev/null; done
 
 echo "== OPAL_PER_SAMPLE test data"

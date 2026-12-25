@@ -139,6 +139,8 @@ def fix_gold_standard(input_file: Path, output_file: Path, sample_id: Optional[s
     with open(output_file, "w") as handle:
         for sid, (_, rows) in zip(sample_ids, blocks):
             out_rows = fix_sample(taxonomy, sid, rows, ranks, fill_higher, renormalise)
+            if written:
+                handle.write("\n")  # blank line between sample blocks
             handle.write(f"@SampleID:{sid}\n")
             handle.write(f"@Version:{version}\n")
             handle.write(f"@Ranks:{'|'.join(ranks)}\n")
@@ -146,8 +148,6 @@ def fix_gold_standard(input_file: Path, output_file: Path, sample_id: Optional[s
             handle.write("@@TAXID\tRANK\tTAXPATH\tTAXPATHSN\tPERCENTAGE\n")
             for taxid, rank, taxpath, taxpathsn, pct in out_rows:
                 handle.write(f"{taxid}\t{rank}\t{taxpath}\t{taxpathsn}\t{format_percentage(pct)}\n")
-            if len(blocks) > 1:
-                handle.write("\n")
             written += len(out_rows)
     print(f"Wrote {written} entries for {len(blocks)} sample(s) to {output_file}")
 

@@ -11,6 +11,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The samplesheet `classifier` value may only contain letters, digits, `.`, `_` and `-`. For raw profiler
   output, the name is matched to a taxpasta profiler without regard to case, and names starting with
   `metaphlan` (e.g. `MetaPhlAn4`) are run as `metaphlan`.
+- Without `--taxdump`, the current NCBI taxdump is downloaded once per run by `PREPARE_TAXDUMP`, instead of once
+  per conversion, and only if an NCBI profile lacks the `id_lineage` or `rank_lineage` column. The recorded
+  taxonomy version is now the md5 of `nodes.dmp`, for archives and downloads alike.
 
 ### Fixed
 
@@ -20,6 +23,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Viral abundance was missing at the superkingdom rank with current NCBI taxdumps, which rank Viruses as
   `acellular root`; this rank is now mapped to `superkingdom`. The rank rules of `taxpasta_to_bioboxes.py` and
   `fix_gold_standard.py` are defined once, in `bin/taxbencher_taxonomy.py`.
+- Merged taxonomy IDs were translated in predictions but accepted unchanged in the gold standard, so correct
+  predictions scored zero. `VALIDATE_GOLD_STANDARD` now checks the gold standard against the taxdump used for the
+  predictions (`validate_bioboxes.py --taxdump`): merged IDs are an error that names the current ID and a repair
+  command, unknown IDs are a warning.
 
 ## v1.5.0 - 2026-11-08
 

@@ -21,7 +21,7 @@
 
 1. Validate the gold standard CAMI profile ([`VALIDATE_GOLD_STANDARD`](modules/local/validate_gold_standard/))
 2. Standardise raw profiler outputs with [taxpasta](https://taxpasta.readthedocs.io/) when needed ([`TAXPASTA_STANDARDISE`](modules/local/taxpasta_standardise/))
-3. Extract a pinned NCBI taxonomy from `--taxdump` ([`PREPARE_TAXDUMP`](modules/local/prepare_taxdump/))
+3. Extract a pinned NCBI taxonomy from `--taxdump`, or download the current one if needed ([`PREPARE_TAXDUMP`](modules/local/prepare_taxdump/))
 4. Convert profiles to CAMI Bioboxes format with per-rank clade abundances ([`TAXPASTA_TO_BIOBOXES`](modules/local/taxpasta_to_bioboxes/))
 5. Evaluate all classifiers of a sample against the gold standard ([`OPAL`](https://github.com/CAMI-challenge/OPAL))
 6. Compare classifiers per sample: metrics tables, PCA, per-taxon agreement ([`COMPARATIVE_ANALYSIS`](modules/local/comparative_analysis/))
@@ -31,7 +31,7 @@
 ## Features
 
 - **Standardized Format Conversion**: Converts taxpasta TSV (or raw profiler output) to valid CAMI Bioboxes profiles
-- **Reproducible Taxonomy**: Pinned NCBI `taxdump.tar.gz` via `--taxdump`, no downloads inside tasks
+- **Reproducible Taxonomy**: Pinned NCBI `taxdump.tar.gz` via `--taxdump`, used for both predictions and gold standard
 - **Comprehensive Metrics**: Precision, recall, F1, UniFrac, Shannon diversity, Bray-Curtis, and more, summarised in MultiQC
 - **Built-in Validation**: Samplesheet schema validation, gold standard sample ID check, pre-flight validation tools for taxpasta and bioboxes formats
 - **nf-core Compliance**: Built using nf-core template with best practices

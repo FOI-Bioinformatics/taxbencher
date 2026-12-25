@@ -10,6 +10,7 @@ All test inputs are small, synthetic profiles restricted to a handful of taxa.
 | `gold_standard.bioboxes` | `test` | Truth for `test_sample` (Francisellaceae composition) |
 | `gold_standard_raw.bioboxes` | `test_raw` | Truth for `test_sample` matching the raw profiler outputs |
 | `gold_standard_realistic.bioboxes` | `test_realistic` | Truth for `test1` |
+| `samplesheet_lineage.csv`, `taxpasta/lineage_*.tsv`, `gold_standard_lineage.bioboxes` | `tests/input_validation.nf.test` | Two samples with taxpasta lineage columns, evaluated without a taxdump |
 | `truth/*.tsv` | fixture generation | Species/strain level compositions the gold standards are derived from |
 | `taxonomy/taxdump.tar.gz` | all profiles | Reduced NCBI taxonomy, see `taxonomy/README.md` |
 
@@ -25,6 +26,6 @@ python3 bin/fix_gold_standard.py -i assets/test_data/truth/truth_test1.tsv \
     --taxdump assets/test_data/taxonomy/taxdump.tar.gz --fill-higher-ranks
 ```
 
-`bin/regenerate_test_fixtures.sh` runs this for all three gold standards and also
+`bin/regenerate_test_fixtures.sh` runs this for all gold standards and also
 rebuilds the module test fixtures under `modules/local/*/testdata/` (converted
 profiles and OPAL results).

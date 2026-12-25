@@ -12,22 +12,29 @@ Checks performed per sample block:
   * duplicated TAXIDs within a sample
   * abundance sums *per rank* (CAMI semantics: each rank sums to <= 100 %)
 
+With --taxdump DIR, the taxonomy IDs of NCBI gold standards (TAXID and TAXPATH) are
+compared with that taxonomy. Predictions are converted with merged IDs translated to
+their current ID, so a merged ID in the gold standard can never be matched: this is an
+error. IDs unknown to the taxdump are reported as a warning. Only the standard library
+is used, because the pipeline runs this script in a plain Python container.
+
 Multi-sample files (several @SampleID blocks) are supported.
 
 Exit status: 0 when valid or when only warnings were found, 1 when errors were
 found with --strict, or always 1 on errors when --strict is given.
 
 Usage:
-    validate_bioboxes.py <input_file> [--strict] [--sample-id ID ...]
+    validate_bioboxes.py <input_file> [--strict] [--sample-id ID ...] [--taxdump DIR]
 """
 
 import argparse
 import math
 import re
+import shlex
 import sys
 from collections import defaultdict
 from pathlib import Path
-from typing import Dict, List, Tuple
+from typing import Dict, List, Optional, Set, Tuple
 
 OPAL_RANKS = ["superkingdom", "phylum", "class", "order", "family", "genus", "species", "strain"]
 REQUIRED_HEADERS = ["SampleID", "Version", "Ranks", "TaxonomyID"]
@@ -245,7 +252,71 @@ def validate_block(headers, columns, data, errors: List[str], warnings: List[str
     }
 
 
-def validate_bioboxes(input_file: Path, expected_samples: List[str] = None) -> Tuple[bool, List[str], List[str], Dict]:
+def ncbi_taxids(blocks) -> Set[int]:
+    """NCBI taxonomy IDs in the TAXID and TAXPATH columns of all blocks that use the NCBI taxonomy.
+
+    Other values are left out: malformed IDs are reported by validate_block, and CAMI strain
+    identifiers of the form N.M are not NCBI taxonomy IDs.
+    """
+    taxids: Set[int] = set()
+    for headers, columns, data, _ in blocks:
+        if not headers.get("TaxonomyID", "NCBI").upper().startswith("NCBI"):
+            continue
+        indices = [columns.index(name) for name in ("TAXID", "TAXPATH") if name in columns]
+        for _, line in data:
+            fields = line.split("\t")
+            for index in indices:
+                if index < len(fields):
+                    parts = (part.strip() for part in fields[index].split("|"))
+                    taxids.update(int(part) for part in parts if re.fullmatch(r"[0-9]+", part))
+    return taxids - {0}
+
+
+def check_taxids(input_file: Path, blocks, taxdump: Path, errors: List[str], warnings: List[str]) -> None:
+    """Compare the taxonomy IDs of the file with merged.dmp and nodes.dmp of an extracted taxdump."""
+    taxids = ncbi_taxids(blocks)
+    merged: Dict[int, int] = {}
+    known: Set[int] = set()
+    try:
+        # merged.dmp is optional, as in taxbencher_taxonomy.py
+        if (taxdump / "merged.dmp").is_file():
+            with open(taxdump / "merged.dmp") as handle:
+                for line in handle:
+                    old, current = line.split("|")[:2]
+                    if int(old) in taxids:
+                        merged[int(old)] = int(current)
+        with open(taxdump / "nodes.dmp") as handle:
+            for line in handle:
+                taxid = int(line.split("|", 1)[0])
+                if taxid in taxids:
+                    known.add(taxid)
+    except (OSError, ValueError) as exc:
+        errors.append(f"Cannot read the taxdump {taxdump}: {exc}")
+        return
+
+    if merged:
+        # Absolute paths, so that the command also works outside a Nextflow work directory
+        source = input_file.resolve()
+        command = " ".join(shlex.quote(str(arg)) for arg in (
+            "python3", Path(__file__).resolve().parent / "fix_gold_standard.py",
+            "-i", source, "-o", f"{source.stem}_fixed{source.suffix}", "--taxdump", taxdump.resolve(),
+        ))
+        errors.append(
+            f"{len(merged)} taxonomy ID(s) were merged into another ID and cannot match the predictions: "
+            f"{', '.join(f'{old} -> {current}' for old, current in sorted(merged.items()))}. "
+            f"Replace them by the current ID, for example with (requires taxopy): {command}"
+        )
+    unknown = sorted(taxids - known - set(merged))
+    if unknown:
+        # First in the list, because main() prints a limited number of warnings
+        warnings.insert(0, (
+            f"{len(unknown)} taxonomy ID(s) not found in the taxdump (deleted, or newer than the taxdump; "
+            f"fix_gold_standard.py drops their rows): {', '.join(map(str, unknown))}"
+        ))
+
+
+def validate_bioboxes(input_file: Path, expected_samples: List[str] = None,
+                      taxdump: Optional[Path] = None) -> Tuple[bool, List[str], List[str], Dict]:
     errors: List[str] = []
     warnings: List[str] = []
     stats: Dict = {}
@@ -281,6 +352,9 @@ def validate_bioboxes(input_file: Path, expected_samples: List[str] = None) -> T
                 f"OPAL silently skips profiles whose @SampleID has no gold standard match."
             )
 
+    if taxdump is not None:
+        check_taxids(Path(input_file), blocks, Path(taxdump), errors, warnings)
+
     return len(errors) == 0, errors, warnings, stats
 
 
@@ -292,6 +366,7 @@ def main() -> int:
 Examples:
   validate_bioboxes.py gold_standard.bioboxes
   validate_bioboxes.py gold_standard.bioboxes --strict --sample-id sample1 --sample-id sample2
+  validate_bioboxes.py gold_standard.bioboxes --taxdump taxdump_dir
 
 Format specification:
   @SampleID:sample_name
@@ -309,13 +384,16 @@ Reference: https://github.com/bioboxes/rfc/tree/master/data-format
     parser.add_argument("--strict", action="store_true", help="Exit non-zero when errors are found")
     parser.add_argument("--sample-id", action="append", default=[],
                         help="Sample ID that must be present (repeatable)")
+    parser.add_argument("--taxdump", type=Path, default=None,
+                        help="Extracted NCBI taxdump directory (nodes.dmp, merged.dmp): report merged taxonomy "
+                             "IDs as errors and unknown ones as warnings")
     parser.add_argument("--quiet", action="store_true", help="Only print the verdict and problems")
     parser.add_argument("--version", action="version", version="%(prog)s 2.0.0")
     args = parser.parse_args()
 
     print(f"Validating: {args.input_file}")
     print("-" * 60)
-    is_valid, errors, warnings, stats = validate_bioboxes(args.input_file, args.sample_id)
+    is_valid, errors, warnings, stats = validate_bioboxes(args.input_file, args.sample_id, args.taxdump)
 
     if stats and not args.quiet:
         print("\nStatistics:")
