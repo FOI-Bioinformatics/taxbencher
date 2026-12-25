@@ -31,6 +31,9 @@ taxonomy_id    count
   current ID), or from taxpasta lineage columns for GTDB, without a taxdump and for IDs absent from the taxdump
 - Supports custom taxonomic ranks and database identifiers
 - Reports unknown taxonomy IDs and fails instead of writing an empty profile
+- Writes the classified, unclassified, unresolved and above-rank shares of the input to
+  `<prefix>_conversion_qc.tsv` (output `qc`, see [docs/output.md](../../../docs/output.md#conversion-quality)), and fails
+  if more than 50 % is on unknown taxonomy IDs (`ext.args = '--max-unresolved-pct <percent>'`)
 - Includes both full taxonomy paths (IDs) and scientific names
 
 ## Usage

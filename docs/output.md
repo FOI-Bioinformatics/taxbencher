@@ -53,6 +53,7 @@ TAXPATH structure, per-rank abundance sums (each rank must sum to <= 100 %) and 
 
 - `taxpasta_to_bioboxes/`
   - `<label>.bioboxes` - Converted profiles in CAMI Bioboxes format (one per taxonomic profile)
+  - `<label>_conversion_qc.tsv` - Shares of the input that were used in, or are missing from, the profile
 
 </details>
 
@@ -85,6 +86,33 @@ from the denominator unless `--include_unclassified` is set. Each profile contai
 1224	phylum	2|1224	Bacteria|Pseudomonadota	97.904856
 562	species	2|1224|1236|91347|543|561|562	Bacteria|Pseudomonadota|Gammaproteobacteria|Enterobacterales|Enterobacteriaceae|Escherichia|Escherichia coli	45.500000
 ```
+
+#### Conversion quality
+
+`<label>_conversion_qc.tsv` has one row; the MultiQC report shows the rows of all profiles in the table "Conversion
+quality". All values except `label` are percentages of the total input of the profile, including unclassified, and
+add up to 100:
+
+| Column             | Content                                                                                                                                         |
+| ------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| `label`            | Profile label of the samplesheet                                                                                                                |
+| `classified`       | Abundance placed at one or more of the ranks in `@Ranks`, i.e. used in the profile (in percent)                                                 |
+| `unclassified_pct` | Abundance in taxonomy ID 0                                                                                                                      |
+| `unresolved_pct`   | Abundance on taxonomy IDs without a lineage, which is missing from the profile                                                                  |
+| `above_rank_pct`   | Abundance on resolved taxa that cannot be placed at a reported rank, because they are above the highest one (e.g. root or "cellular organisms") |
+
+- **Direct counts** (Kraken2, Centrifuge, ...): the total is the sum of all counts, and each count belongs to one column.
+- **Clade abundances** (MetaPhlAn): a value includes those of the taxa below it, so only taxa without a listed ancestor
+  are summed. An unresolved taxon counts in `unresolved_pct` only as far as its abundance is not part of a taxon in the
+  profile. Otherwise it is missing at the lower ranks only, and the conversion log lists it. Since the ancestors of
+  an unresolved taxon are usually unknown, this is an estimate: abundance that neither the other taxa nor taxonomy ID 0
+  account for (on the MetaPhlAn scale, where the total is 100 %) is attributed to unresolved taxa, as is a taxon with
+  a larger value than every taxon in the profile. If the profile has unresolved top-level taxa and taxonomy ID 0 also
+  holds rows without a taxonomy ID (MetaPhlAn 4), part of the unresolved abundance may be reported as unclassified.
+
+The percentages in the profile are relative to `classified`, `unresolved_pct` and, for direct counts, `above_rank_pct`
+together, and also to `unclassified_pct` with `--include_unclassified`. The conversion stops if `unresolved_pct` is above
+`--max_unresolved_pct` (default 50).
 
 ### OPAL
 
@@ -290,6 +318,8 @@ F1 score and L1 norm error across ranks.
 - **OPAL summary** table: Completeness, Purity, F1, L1 norm error, Bray-Curtis, UniFrac errors, Shannon
   diversity and TP/FP/FN counts at the species rank (configurable with `--summary-rank` in the
   `COMPARATIVE_ANALYSIS` `ext.args`) for every sample and classifier
+- **Conversion quality** table: [shares of the input](#conversion-quality) that were classified, unclassified, unresolved
+  or above the reported ranks, for every profile
 - **Benchmark summary across samples**: mean metrics per classifier, and line graphs of F1 score and L1 norm
   error by rank
 

@@ -15,6 +15,7 @@ process TAXPASTA_TO_BIOBOXES {
 
     output:
     tuple val(meta), path("*.bioboxes"), emit: bioboxes
+    tuple val(meta), path("*_conversion_qc.tsv"), emit: qc
     tuple val("${task.process}"), val('python'), eval('python --version | sed "s/Python //"'), topic: versions, emit: versions_python
     tuple val("${task.process}"), val('pandas'), eval('python -c "import pandas; print(pandas.__version__)"'), topic: versions, emit: versions_pandas
     tuple val("${task.process}"), val('taxopy'), eval('python -c "import taxopy; print(taxopy.__version__)"'), topic: versions, emit: versions_taxopy
@@ -66,6 +67,8 @@ process TAXPASTA_TO_BIOBOXES {
         -d ${taxonomy_db} \\
         --abundance-mode ${abundance_mode} \\
         --version-bioboxes ${version_bioboxes} \\
+        --label ${prefix} \\
+        --qc-output ${prefix}_conversion_qc.tsv \\
         ${taxdump_arg} \\
         ${args}; then
         echo "ERROR: Conversion from taxpasta to bioboxes failed for ${meta.id}" >&2
@@ -87,5 +90,6 @@ process TAXPASTA_TO_BIOBOXES {
     def prefix = task.ext.prefix ?: "${meta.id}"
     """
     touch ${prefix}.bioboxes
+    touch ${prefix}_conversion_qc.tsv
     """
 }

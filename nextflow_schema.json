@@ -63,6 +63,15 @@
                     "help_text": "By default taxid 0 (unclassified) is excluded from the denominator when converting profiles to CAMI format, so per-rank abundances of a profile sum to ~100%. Enable to keep the unclassified fraction as missing abundance (per-rank sums < 100%).",
                     "fa_icon": "fas fa-percentage"
                 },
+                "max_unresolved_pct": {
+                    "type": "number",
+                    "default": 50,
+                    "minimum": 0,
+                    "maximum": 100,
+                    "description": "Stop if more than this percentage of a profile is on taxonomy IDs that cannot be resolved.",
+                    "help_text": "The percentage refers to the total input of a profile, including unclassified reads; unclassified reads (taxid 0) do not count as unresolved. A high value usually means that the profile was made with a different taxonomy version than the taxdump. For cumulative profiles (MetaPhlAn), only abundance that is not part of a resolved taxon counts. Set to 100 to disable the limit. The shares of every profile are written to `<label>_conversion_qc.tsv` and shown in the MultiQC report.",
+                    "fa_icon": "fas fa-question-circle"
+                },
                 "opal_normalize": {
                     "type": "boolean",
                     "default": false,

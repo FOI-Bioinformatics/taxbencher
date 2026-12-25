@@ -59,6 +59,39 @@ def inspectProfile(input_file) {
     return [standardised: standardised, lineage: standardised && columns.containsAll(['id_lineage', 'rank_lineage'])]
 }
 
+//
+// MultiQC custom content header of the conversion quality table
+//
+def conversionQcHeader() {
+    def columns = [
+        classified: ['Classified', 'Abundance placed at one or more of the reported ranks'],
+        unclassified_pct: ['Unclassified', 'Abundance in taxonomy ID 0'],
+        unresolved_pct: ['Unresolved', 'Abundance on taxonomy IDs that are not in the taxonomy'],
+        above_rank_pct: ['Above ranks', 'Abundance on taxa above the highest reported rank, e.g. root'],
+    ]
+    def lines = [
+        "id: 'taxbencher_conversion_qc'",
+        "section_name: 'Conversion quality'",
+        "description: 'Shares of the total input of each profile, in percent. Only the classified share is used in the converted profile.'",
+        "plot_type: 'table'",
+        "pconfig:",
+        "    id: 'taxbencher_conversion_qc_table'",
+        "    namespace: 'taxbencher'",
+        "headers:",
+    ] + columns.collectMany { name, texts ->
+        [
+            "    ${name}:",
+            "        title: '${texts[0]}'",
+            "        description: '${texts[1]}'",
+            "        min: 0",
+            "        max: 100",
+            "        suffix: '%'",
+            "        format: '{:,.2f}'",
+        ]
+    }
+    return lines.collect { line -> "# ${line}\n" }.join('')
+}
+
 /*
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
     RUN MAIN WORKFLOW
@@ -167,6 +200,17 @@ workflow TAXBENCHER {
         ch_taxpasta,
         ch_taxonomy
     )
+
+    //
+    // One MultiQC table with the conversion quality of all profiles. The MultiQC header is added in a
+    // second step, because collectFile accepts either a seed or the header of the collected files.
+    //
+    def ch_conversion_qc = TAXPASTA_TO_BIOBOXES.out.qc
+        .map { _meta, tsv -> tsv }
+        .collectFile(name: 'conversion_qc.tsv', keepHeader: true, sort: { tsv -> tsv.name })
+        .map { tsv -> conversionQcHeader() + tsv.text }
+        .collectFile(name: 'taxbencher_conversion_qc_mqc.tsv')
+    ch_multiqc_files = ch_multiqc_files.mix(ch_conversion_qc)
 
     //
     // Group bioboxes by sample_id for per-sample OPAL evaluation.

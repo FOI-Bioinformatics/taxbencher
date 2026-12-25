@@ -238,14 +238,18 @@ meta = [
 
 ```groovy
 output:
-tuple val(meta), path("*.bioboxes"), emit: bioboxes
-path "versions.yml"                , emit: versions
+tuple val(meta), path("*.bioboxes")         , emit: bioboxes
+tuple val(meta), path("*_conversion_qc.tsv"), emit: qc
+// versions are sent to the 'versions' topic
 ```
 
 **Output file**: `{meta.id}.bioboxes` - CAMI Bioboxes format with:
 
 - Headers: `@SampleID`, `@Version`, `@Ranks`, `@TaxonomyID`
 - Columns: `TAXID`, `RANK`, `TAXPATH`, `TAXPATHSN`, `PERCENTAGE`
+
+**QC file**: `{meta.id}_conversion_qc.tsv` - classified, unclassified, unresolved and above-rank shares of the input
+(see [conversion quality](../output.md#conversion-quality))
 
 ### Implementation Details
 
@@ -266,6 +270,7 @@ path "versions.yml"                , emit: versions
 - Input file existence and size checked
 - Output file creation verified
 - Fails instead of writing an empty profile when no taxon can be placed
+- Fails if more than `--max-unresolved-pct` (default 50) percent of the input is on taxonomy IDs without a lineage
 
 **Error Handling**:
 

@@ -13,6 +13,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   still derived from `classifier`. A samplesheet in which two classifier/variant combinations give the same name
   is rejected at start.
 - `test_multisample` profile (two samples) and `tests/multisample.nf.test`.
+- `<label>_conversion_qc.tsv` and a MultiQC table "Conversion quality": classified, unclassified, unresolved and
+  above-rank shares of the total input of each profile.
 
 ### Changed
 
@@ -31,6 +33,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `bin/regenerate_test_fixtures.sh` stops before changing any fixture when `opal.py` is not available.
 - The comparison report and the documentation state that the per-taxon table does not depend on the `--opal_*`
   settings.
+- The pipeline stops if more than `--max_unresolved_pct` percent (new parameter, default 50) of a profile is on taxonomy
+  IDs that are not in the taxonomy. Previously this gave only a log message.
 - `fix_gold_standard.py` writes a blank line between the sample blocks of a multi-sample file, no longer after the last.
 
 ### Fixed
@@ -64,6 +68,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   lower case in required column names or whitespace around header keys, taxonomy IDs and ranks.
 - The per-taxon table (`*_diff_taxa.tsv`) listed correct predictions as false positives at ranks for which the gold
   standard has no entries. These ranks are now left out, as in OPAL, and named in the report and the log.
+- For cumulative (MetaPhlAn) profiles, an unresolved top-level taxon was left out of the denominator, so that a taxon of
+  40 % was reported as 100 %. Profiles in which a taxon has no listed superkingdom are now also relative to the sum
+  of their outermost taxa, instead of the sum of all values.
+- For cumulative profiles, a taxon that NCBI has merged into its own, also listed, ancestor was counted twice. It is
+  counted once if the `id_lineage` column shows the relation; otherwise a warning names both IDs.
 
 ## v1.5.0 - 2026-11-08
 

@@ -229,6 +229,17 @@ are used as they are (see [raw inputs](raw-inputs.md#abundance-semantics)). The 
 relative to classified reads; `--include_unclassified` makes them relative to all reads so that unclassified
 reads appear as missing abundance.
 
+### Unresolved taxonomy IDs
+
+Abundance on taxonomy IDs that are not in the taxonomy cannot be placed in the profile. The pipeline stops if this
+is more than `--max_unresolved_pct` (0 to 100, default 50) percent of the total input of a profile, because the
+comparison would then describe only a minor part of it. The usual cause is that the profile was made with a different
+taxonomy version; use a matching `--taxdump`, or raise the limit (100 disables it). Unclassified reads do not
+count as unresolved. The shares of every profile are reported as [conversion quality](output.md#conversion-quality).
+
+In MetaPhlAn profiles, a taxonomy ID that NCBI has merged into one of its own ancestors is counted once if the
+profile has the `id_lineage` column. Without it, the values are summed, and a warning names both IDs.
+
 ### OPAL options
 
 - `--opal_normalize`: normalise gold standard and predictions to 100 % per rank before computing metrics (OPAL `-n`)

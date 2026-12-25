@@ -14,26 +14,36 @@
                 ],
                 "1": [
                     [
+                        {
+                            "id": "test_lineage",
+                            "sample_id": "test_sample",
+                            "classifier": "kraken2"
+                        },
+                        "test_lineage_conversion_qc.tsv:md5,c68cc1de92ff8b402353875c28c2193a"
+                    ]
+                ],
+                "2": [
+                    [
                         "TAXPASTA_TO_BIOBOXES",
                         "python",
                         "3.12.3"
                     ]
                 ],
-                "2": [
+                "3": [
                     [
                         "TAXPASTA_TO_BIOBOXES",
                         "pandas",
                         "2.2.2"
                     ]
                 ],
-                "3": [
+                "4": [
                     [
                         "TAXPASTA_TO_BIOBOXES",
                         "taxopy",
                         "0.12.0"
                     ]
                 ],
-                "4": [
+                "5": [
                     [
                         "TAXPASTA_TO_BIOBOXES",
                         "taxpasta_to_bioboxes",
@@ -48,6 +58,16 @@
                             "classifier": "kraken2"
                         },
                         "test_lineage.bioboxes:md5,e2a585c4cf13b7988dab5368e404faa2"
+                    ]
+                ],
+                "qc": [
+                    [
+                        {
+                            "id": "test_lineage",
+                            "sample_id": "test_sample",
+                            "classifier": "kraken2"
+                        },
+                        "test_lineage_conversion_qc.tsv:md5,c68cc1de92ff8b402353875c28c2193a"
                     ]
                 ],
                 "versions_pandas": [
@@ -80,10 +100,10 @@
                 ]
             }
         ],
-        "timestamp": "2026-11-08T07:36:47.923012748",
+        "timestamp": "2026-12-25T10:54:47.496483",
         "meta": {
             "nf-test": "0.9.5",
-            "nextflow": "26.10.0"
+            "nextflow": "26.10.8"
         }
     },
     "taxpasta to bioboxes - clade abundances (metaphlan)": {
@@ -101,26 +121,36 @@
                 ],
                 "1": [
                     [
+                        {
+                            "id": "test_metaphlan",
+                            "sample_id": "test_sample",
+                            "classifier": "metaphlan"
+                        },
+                        "test_metaphlan_conversion_qc.tsv:md5,d48c3fdba13b8ab6a58415d987da5abc"
+                    ]
+                ],
+                "2": [
+                    [
                         "TAXPASTA_TO_BIOBOXES",
                         "python",
                         "3.12.3"
                     ]
                 ],
-                "2": [
+                "3": [
                     [
                         "TAXPASTA_TO_BIOBOXES",
                         "pandas",
                         "2.2.2"
                     ]
                 ],
-                "3": [
+                "4": [
                     [
                         "TAXPASTA_TO_BIOBOXES",
                         "taxopy",
                         "0.12.0"
                     ]
                 ],
-                "4": [
+                "5": [
                     [
                         "TAXPASTA_TO_BIOBOXES",
                         "taxpasta_to_bioboxes",
@@ -137,6 +167,16 @@
                         "test_metaphlan.bioboxes:md5,04cbed529e64daf77e9f4888f4443d46"
                     ]
                 ],
+                "qc": [
+                    [
+                        {
+                            "id": "test_metaphlan",
+                            "sample_id": "test_sample",
+                            "classifier": "metaphlan"
+                        },
+                        "test_metaphlan_conversion_qc.tsv:md5,d48c3fdba13b8ab6a58415d987da5abc"
+                    ]
+                ],
                 "versions_pandas": [
                     [
                         "TAXPASTA_TO_BIOBOXES",
@@ -167,10 +207,10 @@
                 ]
             }
         ],
-        "timestamp": "2026-11-08T07:36:39.496705525",
+        "timestamp": "2026-12-25T10:54:39.137631",
         "meta": {
             "nf-test": "0.9.5",
-            "nextflow": "26.10.0"
+            "nextflow": "26.10.8"
         }
     },
     "taxpasta to bioboxes - stub": {
@@ -187,26 +227,35 @@
                 ],
                 "1": [
                     [
+                        {
+                            "id": "test_sample",
+                            "sample_id": "test_1"
+                        },
+                        "test_sample_conversion_qc.tsv:md5,d41d8cd98f00b204e9800998ecf8427e"
+                    ]
+                ],
+                "2": [
+                    [
                         "TAXPASTA_TO_BIOBOXES",
                         "python",
                         "3.12.3"
                     ]
                 ],
-                "2": [
+                "3": [
                     [
                         "TAXPASTA_TO_BIOBOXES",
                         "pandas",
                         "2.2.2"
                     ]
                 ],
-                "3": [
+                "4": [
                     [
                         "TAXPASTA_TO_BIOBOXES",
                         "taxopy",
                         "0.12.0"
                     ]
                 ],
-                "4": [
+                "5": [
                     [
                         "TAXPASTA_TO_BIOBOXES",
                         "taxpasta_to_bioboxes",
@@ -220,6 +269,15 @@
                             "sample_id": "test_1"
                         },
                         "test_sample.bioboxes:md5,d41d8cd98f00b204e9800998ecf8427e"
+                    ]
+                ],
+                "qc": [
+                    [
+                        {
+                            "id": "test_sample",
+                            "sample_id": "test_1"
+                        },
+                        "test_sample_conversion_qc.tsv:md5,d41d8cd98f00b204e9800998ecf8427e"
                     ]
                 ],
                 "versions_pandas": [
@@ -252,10 +310,10 @@
                 ]
             }
         ],
-        "timestamp": "2026-11-08T07:35:31.053046204",
+        "timestamp": "2026-12-25T10:55:03.434619",
         "meta": {
             "nf-test": "0.9.5",
-            "nextflow": "26.10.0"
+            "nextflow": "26.10.8"
         }
     },
     "taxpasta to bioboxes - direct counts (kraken2-like)": {
@@ -273,26 +331,36 @@
                 ],
                 "1": [
                     [
+                        {
+                            "id": "test_sample",
+                            "sample_id": "test_1",
+                            "classifier": "kraken2"
+                        },
+                        "test_sample_conversion_qc.tsv:md5,177d019ee36ed1deb195658a5b53f9a7"
+                    ]
+                ],
+                "2": [
+                    [
                         "TAXPASTA_TO_BIOBOXES",
                         "python",
                         "3.12.3"
                     ]
                 ],
-                "2": [
+                "3": [
                     [
                         "TAXPASTA_TO_BIOBOXES",
                         "pandas",
                         "2.2.2"
                     ]
                 ],
-                "3": [
+                "4": [
                     [
                         "TAXPASTA_TO_BIOBOXES",
                         "taxopy",
                         "0.12.0"
                     ]
                 ],
-                "4": [
+                "5": [
                     [
                         "TAXPASTA_TO_BIOBOXES",
                         "taxpasta_to_bioboxes",
@@ -307,6 +375,16 @@
                             "classifier": "kraken2"
                         },
                         "test_sample.bioboxes:md5,e06d74c31443b34e05ee1f0f76400866"
+                    ]
+                ],
+                "qc": [
+                    [
+                        {
+                            "id": "test_sample",
+                            "sample_id": "test_1",
+                            "classifier": "kraken2"
+                        },
+                        "test_sample_conversion_qc.tsv:md5,177d019ee36ed1deb195658a5b53f9a7"
                     ]
                 ],
                 "versions_pandas": [
@@ -339,10 +417,10 @@
                 ]
             }
         ],
-        "timestamp": "2026-11-08T07:36:30.324775034",
+        "timestamp": "2026-12-25T10:54:30.051679",
         "meta": {
             "nf-test": "0.9.5",
-            "nextflow": "26.10.0"
+            "nextflow": "26.10.8"
         }
     },
     "taxpasta to bioboxes - custom ranks": {
@@ -361,26 +439,37 @@
                 ],
                 "1": [
                     [
+                        {
+                            "id": "test_sample_custom",
+                            "sample_id": "custom_sample",
+                            "ranks": "superkingdom|phylum|class|order|family|genus|species",
+                            "taxonomy_db": "NCBI"
+                        },
+                        "test_sample_custom_conversion_qc.tsv:md5,af978e56563006d607da1ce40108001c"
+                    ]
+                ],
+                "2": [
+                    [
                         "TAXPASTA_TO_BIOBOXES",
                         "python",
                         "3.12.3"
                     ]
                 ],
-                "2": [
+                "3": [
                     [
                         "TAXPASTA_TO_BIOBOXES",
                         "pandas",
                         "2.2.2"
                     ]
                 ],
-                "3": [
+                "4": [
                     [
                         "TAXPASTA_TO_BIOBOXES",
                         "taxopy",
                         "0.12.0"
                     ]
                 ],
-                "4": [
+                "5": [
                     [
                         "TAXPASTA_TO_BIOBOXES",
                         "taxpasta_to_bioboxes",
@@ -396,6 +485,17 @@
                             "taxonomy_db": "NCBI"
                         },
                         "test_sample_custom.bioboxes:md5,8c5fd4d80a336134c4eb4e7ed0c3cb11"
+                    ]
+                ],
+                "qc": [
+                    [
+                        {
+                            "id": "test_sample_custom",
+                            "sample_id": "custom_sample",
+                            "ranks": "superkingdom|phylum|class|order|family|genus|species",
+                            "taxonomy_db": "NCBI"
+                        },
+                        "test_sample_custom_conversion_qc.tsv:md5,af978e56563006d607da1ce40108001c"
                     ]
                 ],
                 "versions_pandas": [
@@ -428,10 +528,10 @@
                 ]
             }
         ],
-        "timestamp": "2026-11-08T07:36:57.047266252",
+        "timestamp": "2026-12-25T10:54:56.63218",
         "meta": {
             "nf-test": "0.9.5",
-            "nextflow": "26.10.0"
+            "nextflow": "26.10.8"
         }
     }
 }

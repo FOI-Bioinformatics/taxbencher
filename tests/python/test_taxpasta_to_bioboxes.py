@@ -75,8 +75,10 @@ def test_no_lineage_and_no_taxonomy_fails(converter, test_data, tmp_path):
 def test_unknown_taxids_only_fails_instead_of_empty_profile(converter, taxonomy_dir, tmp_path):
     src = tmp_path / "unknown.tsv"
     src.write_text("taxonomy_id\tcount\n999999\t10\n888888\t5\n")
-    with pytest.raises(RuntimeError, match="empty profile"):
+    with pytest.raises(RuntimeError, match=r"100\.0 %.*999999, 888888"):
         convert(converter, tmp_path, src, taxdump=taxonomy_dir)
+    with pytest.raises(RuntimeError, match="empty profile"):
+        convert(converter, tmp_path, src, taxdump=taxonomy_dir, max_unresolved_pct=100)
     # allow_empty writes a header-only file
     n, out = convert(converter, tmp_path, src, taxdump=taxonomy_dir, allow_empty=True)
     assert n == 0
@@ -260,3 +262,205 @@ def test_clade_mode_sums_strain_ids_that_translate_to_the_same_taxon(converter, 
     src = write_counts(tmp_path / "in.tsv", [(2, 100), (263, 100), (264, 60), (99999264, 40)])
     _, out = convert(converter, tmp_path, src, taxdump=directory, abundance_mode="clade")
     assert rank_sums(read_profile(out)[1])["strain"] == pytest.approx(100.0)
+
+
+# --------------------------------------------------------------------------- conversion quality
+M = 1_000_000  # taxpasta stores MetaPhlAn values as percent x 1e6
+UNKNOWN = 999999
+UNKNOWN_CHILD = 888888
+ECOLI_LINEAGE = ["2", "1224", "1236", "91347", "543", "561", "562"]
+
+
+def convert_qc(converter, tmp_path, rows, **kwargs):
+    """Convert (taxid, count) rows; return the per-rank sums and the QC row with numbers as floats."""
+    src = write_counts(tmp_path / "in.tsv", rows)
+    return convert_file_qc(converter, tmp_path, src, **kwargs)
+
+
+def convert_file_qc(converter, tmp_path, src, **kwargs):
+    qc = tmp_path / "qc.tsv"
+    _, out = convert(converter, tmp_path, src, qc_file=qc, label="profile_1", **kwargs)
+    header, *lines = qc.read_text().splitlines()
+    assert header == "label\tclassified\tunclassified_pct\tunresolved_pct\tabove_rank_pct"
+    assert len(lines) == 1
+    label, *values = lines[0].split("\t")
+    assert label == "profile_1"
+    values = [float(v) for v in values]
+    assert sum(values) == pytest.approx(100.0, abs=1e-3)
+    return rank_sums(read_profile(out)[1]), values
+
+
+def test_unresolved_share_above_the_limit_fails(converter, taxonomy_dir, tmp_path):
+    rows = [(562, 100), (UNKNOWN, 700), (UNKNOWN_CHILD, 200)]
+    src = write_counts(tmp_path / "in.tsv", rows)
+    with pytest.raises(RuntimeError) as error:
+        convert(converter, tmp_path, src, taxdump=taxonomy_dir)
+    for text in ("90.0", "50", str(UNKNOWN), str(UNKNOWN_CHILD), "taxonomy version", "--max_unresolved_pct"):
+        assert text in str(error.value)
+    assert not (tmp_path / "out.bioboxes").exists()
+    sums, qc = convert_qc(converter, tmp_path, rows, taxdump=taxonomy_dir, max_unresolved_pct=100)
+    assert sums["species"] == pytest.approx(10.0)
+    assert qc == [10, 0, 90, 0]
+
+
+def test_unresolved_share_equal_to_the_limit_passes(converter, taxonomy_dir, tmp_path):
+    _, qc = convert_qc(converter, tmp_path, [(562, 50), (UNKNOWN, 50)], taxdump=taxonomy_dir)
+    assert qc == [50, 0, 50, 0]
+
+
+@pytest.mark.parametrize("include", [False, True])
+def test_unclassified_reads_are_reported_and_are_not_unresolved(converter, taxonomy_dir, tmp_path, include):
+    sums, qc = convert_qc(converter, tmp_path, [(562, 100), (0, 900)], taxdump=taxonomy_dir,
+                          include_unclassified=include)
+    assert qc == [10, 90, 0, 0]
+    assert sums["species"] == pytest.approx(10.0 if include else 100.0)
+
+
+def test_direct_mode_reports_all_shares_of_the_total_input(converter, taxonomy_dir, tmp_path):
+    rows = [(562, 40), (0, 30), (UNKNOWN, 20), (1, 6), (131567, 4)]
+    sums, qc = convert_qc(converter, tmp_path, rows, taxdump=taxonomy_dir)
+    assert qc == [40, 30, 20, 10]
+    assert sums["superkingdom"] == pytest.approx(40 / 70 * 100)
+
+
+@pytest.mark.parametrize("taxid0, resolved, unresolved, expected", [
+    (0, 40, 60, [40, 0, 60, 0]),      # nothing but the unresolved taxon can explain the missing 60 %
+    (0, 60, 40, [60, 0, 40, 0]),
+    (20, 50, 30, [50, 20, 30, 0]),
+    (100, 40, 60, [40, 0, 60, 0]),    # taxid 0 also holds unmappable rows; 60 does not fit in a taxon of 40
+    (100, 40, 50, [40, 10, 50, 0]),
+])
+def test_clade_mode_keeps_unresolved_top_level_in_the_denominator(converter, taxonomy_dir, tmp_path, taxid0,
+                                                                  resolved, unresolved, expected):
+    # the child of the unresolved taxon is unresolved too and must not count twice
+    rows = [(t, resolved * M) for t in ECOLI_LINEAGE] + [(UNKNOWN, unresolved * M), (UNKNOWN_CHILD, unresolved * M)]
+    sums, qc = convert_qc(converter, tmp_path, rows + [(0, taxid0 * M)], taxdump=taxonomy_dir,
+                          abundance_mode="clade", max_unresolved_pct=100)
+    assert qc == pytest.approx(expected)
+    share = resolved / (resolved + unresolved) * 100
+    assert sums["superkingdom"] == pytest.approx(share) and sums["species"] == pytest.approx(share)
+    sums, _ = convert_qc(converter, tmp_path, rows + [(0, taxid0 * M)], taxdump=taxonomy_dir,
+                         abundance_mode="clade", max_unresolved_pct=100, include_unclassified=True)
+    assert sums["superkingdom"] == pytest.approx(resolved)
+
+
+def test_clade_mode_unresolved_top_level_fails_above_the_limit(converter, taxonomy_dir, tmp_path):
+    src = write_counts(tmp_path / "in.tsv", [(2, 40 * M), (UNKNOWN, 60 * M), (UNKNOWN_CHILD, 60 * M)])
+    with pytest.raises(RuntimeError, match=r"60\.0 %"):
+        convert(converter, tmp_path, src, taxdump=taxonomy_dir, abundance_mode="clade")
+
+
+def test_clade_mode_unresolved_under_a_resolved_parent_is_not_lost(converter, taxonomy_dir, tmp_path, caplog):
+    rows = [(0, 20 * M), (2, 80 * M), (1224, 80 * M), (UNKNOWN, 60 * M), (UNKNOWN_CHILD, 60 * M)]
+    with caplog.at_level("WARNING"):
+        sums, qc = convert_qc(converter, tmp_path, rows, taxdump=taxonomy_dir, abundance_mode="clade")
+    assert qc == pytest.approx([80, 20, 0, 0])
+    assert sums == {"superkingdom": pytest.approx(100.0), "phylum": pytest.approx(100.0)}
+    assert str(UNKNOWN) in caplog.text
+
+
+def test_clade_mode_unresolved_parent_of_resolved_taxa(converter, taxonomy_dir, tmp_path):
+    # the superkingdom is unresolved, its phyla are not: nothing is lost
+    rows = [(UNKNOWN, 100 * M), (1224, 70 * M), (1236, 70 * M), (1239, 30 * M)]
+    sums, qc = convert_qc(converter, tmp_path, rows, taxdump=taxonomy_dir, abundance_mode="clade")
+    assert qc == pytest.approx([100, 0, 0, 0])
+    assert sums == {"phylum": pytest.approx(100.0), "class": pytest.approx(70.0)}
+
+
+def test_clade_mode_abundance_above_the_reported_ranks(converter, taxonomy_dir, tmp_path):
+    rows = [(1, 100 * M), (131567, 95 * M), (2, 90 * M), (1224, 90 * M)]
+    sums, qc = convert_qc(converter, tmp_path, rows, taxdump=taxonomy_dir, abundance_mode="clade")
+    assert qc == pytest.approx([90, 0, 0, 10])
+    assert sums["superkingdom"] == pytest.approx(100.0)
+
+
+@pytest.mark.parametrize("scale", [M, 10])  # MetaPhlAn values and cumulative counts
+@pytest.mark.parametrize("resolved, unresolved", [(40, 60), (60, 40)])
+def test_clade_mode_unresolved_taxon_below_a_listed_root(converter, taxonomy_dir, tmp_path, scale, resolved, unresolved):
+    rows = [(1, 100 * scale), (2, resolved * scale), (UNKNOWN, unresolved * scale)]
+    sums, qc = convert_qc(converter, tmp_path, rows, taxdump=taxonomy_dir, abundance_mode="clade",
+                          max_unresolved_pct=100)
+    assert qc == pytest.approx([resolved, 0, unresolved, 0])
+    assert sums["superkingdom"] == pytest.approx(resolved)
+
+
+def test_clade_mode_values_on_another_scale(converter, taxonomy_dir, tmp_path):
+    # cumulative read counts: the 1e8 scale does not apply
+    chain = [(t, 1000) for t in ECOLI_LINEAGE]
+    sums, qc = convert_qc(converter, tmp_path, chain + [(UNKNOWN, 5), (0, 1000)], taxdump=taxonomy_dir,
+                          abundance_mode="clade")
+    assert qc == pytest.approx([50, 50, 0, 0])
+    assert sums["superkingdom"] == pytest.approx(100.0)
+    sums, qc = convert_qc(converter, tmp_path, [(2, 40), (UNKNOWN, 60)], taxdump=taxonomy_dir,
+                          abundance_mode="clade", max_unresolved_pct=100)
+    assert qc == pytest.approx([40, 0, 60, 0])
+    assert sums["superkingdom"] == pytest.approx(40.0)
+
+
+# --------------------------------------------------------------------------- merged IDs in clade mode
+OLD_A, OLD_B = 99999001, 99999002
+
+
+def merged_dump(taxonomy_dir, tmp_path, pairs):
+    directory = tmp_path / "taxdump"
+    shutil.copytree(taxonomy_dir, directory)
+    (directory / "merged.dmp").write_text("".join(f"{old}\t|\t{new}\t|\n" for old, new in pairs))
+    return directory
+
+
+@pytest.mark.parametrize("target, rank", [("562", "species"), ("119857", "strain")])
+def test_taxon_merged_into_its_listed_ancestor_is_counted_once(converter, taxonomy_dir, tmp_path, target, rank):
+    taxdump = merged_dump(taxonomy_dir, tmp_path, pairs=[(OLD_A, target)])
+    chain = ECOLI_LINEAGE if target == "562" else FRANCISELLA + [target]
+    rows = [(t, 40 * M, ";".join(chain[: i + 1])) for i, t in enumerate(chain)]
+    rows += [("2157", 60 * M, "2157"), (OLD_A, 25 * M, ";".join(chain + [str(OLD_A)]))]
+    src = write_counts(tmp_path / "in.tsv", rows, extra_header="\tid_lineage")
+    sums, qc = convert_file_qc(converter, tmp_path, src, taxdump=taxdump, abundance_mode="clade")
+    assert sums["superkingdom"] == pytest.approx(100.0)
+    assert sums[rank] == pytest.approx(40.0)
+    assert qc == pytest.approx([100, 0, 0, 0])
+
+
+def test_siblings_merged_into_one_id_are_summed(converter, taxonomy_dir, tmp_path, caplog):
+    taxdump = merged_dump(taxonomy_dir, tmp_path, pairs=[(OLD_A, 562), (OLD_B, 562)])
+    genus = ";".join(ECOLI_LINEAGE[:-1])
+    rows = [(t, 100 * M, ";".join(ECOLI_LINEAGE[: i + 1])) for i, t in enumerate(ECOLI_LINEAGE[:-1])]
+    rows += [(OLD_A, 60 * M, f"{genus};{OLD_A}"), (OLD_B, 30 * M, f"{genus};{OLD_B}")]
+    src = write_counts(tmp_path / "in.tsv", rows, extra_header="\tid_lineage")
+    with caplog.at_level("WARNING"):
+        sums, _ = convert_file_qc(converter, tmp_path, src, taxdump=taxdump, abundance_mode="clade")
+    assert sums["species"] == pytest.approx(90.0)
+    assert not caplog.records
+
+
+def test_merged_ids_without_id_lineage_give_a_warning(converter, taxonomy_dir, tmp_path, caplog):
+    taxdump = merged_dump(taxonomy_dir, tmp_path, pairs=[(OLD_A, 562)])
+    rows = [(t, 40 * M) for t in ECOLI_LINEAGE] + [(2157, 60 * M), (OLD_A, 25 * M)]
+    with caplog.at_level("WARNING"):
+        sums, _ = convert_qc(converter, tmp_path, rows, taxdump=taxdump, abundance_mode="clade")
+    assert sums["species"] == pytest.approx(65.0)
+    messages = [r.getMessage() for r in caplog.records]
+    assert len(messages) == 1 and str(OLD_A) in messages[0] and "562" in messages[0]
+    # above 100 %, the error points to the merged IDs
+    src = write_counts(tmp_path / "in.tsv", [(t, 100 * M) for t in ECOLI_LINEAGE] + [(OLD_A, 25 * M)])
+    with pytest.raises(RuntimeError, match=f"exceed 100.*{OLD_A}"):
+        convert(converter, tmp_path, src, taxdump=taxdump, abundance_mode="clade")
+
+
+@pytest.mark.parametrize("value", ["-1", "101", "nan", "half"])
+def test_max_unresolved_pct_option_is_a_percentage(converter, value):
+    with pytest.raises(argparse.ArgumentTypeError):
+        converter.parse_percentage(value)
+
+
+def test_command_line_writes_the_qc_file(converter, taxonomy_dir, tmp_path, monkeypatch):
+    src = write_counts(tmp_path / "in.tsv", [(562, 100), (UNKNOWN, 300)])
+    qc = tmp_path / "x_conversion_qc.tsv"
+    argv = ["taxpasta_to_bioboxes.py", "-i", str(src), "-o", str(tmp_path / "x.bioboxes"), "-s", "s1",
+            "--taxdump", str(taxonomy_dir), "--qc-output", str(qc), "--label", "x"]
+    monkeypatch.setattr("sys.argv", argv)
+    with pytest.raises(SystemExit):
+        converter.main()
+    monkeypatch.setattr("sys.argv", argv + ["--max-unresolved-pct", "80"])
+    converter.main()
+    assert qc.read_text().splitlines()[1] == "x\t25\t0\t75\t0"
