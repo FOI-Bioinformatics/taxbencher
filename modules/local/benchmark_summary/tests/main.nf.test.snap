@@ -33,7 +33,7 @@
                     [
                         "BENCHMARK_SUMMARY",
                         "summarise_benchmark",
-                        "1.1.0"
+                        "1.2.0"
                     ]
                 ],
                 "multiqc": [
@@ -67,7 +67,7 @@
                     [
                         "BENCHMARK_SUMMARY",
                         "summarise_benchmark",
-                        "1.1.0"
+                        "1.2.0"
                     ]
                 ]
             }
@@ -84,13 +84,13 @@
                 "benchmark_summary.tsv:md5,d78a5134e76ae1cfabe8a55f3c13afdb"
             ],
             [
-                "benchmark_ranking.tsv:md5,417e58a46d4015a723d06eb2ee0156df"
+                "benchmark_ranking.tsv:md5,e952b296eecdc31584d4a76dc29b1330"
             ],
             [
                 [
                     "benchmark_f1_by_rank_mqc.tsv:md5,f5e3c526f301681aebc5ee58ab6ef520",
                     "benchmark_l1_by_rank_mqc.tsv:md5,005d3e769323b52c216d1fe557466c0a",
-                    "benchmark_table_mqc.tsv:md5,30520a0d34bb11aa07206a1c36c9f674"
+                    "benchmark_table_mqc.tsv:md5,bf0d6dcb5c598b8f6578131484e62b31"
                 ]
             ],
             {
@@ -112,15 +112,15 @@
                     [
                         "BENCHMARK_SUMMARY",
                         "summarise_benchmark",
-                        "1.1.0"
+                        "1.2.0"
                     ]
                 ]
             }
         ],
-        "timestamp": "2026-11-08T05:36:16.009651992",
+        "timestamp": "2026-12-25T10:07:01.987859",
         "meta": {
             "nf-test": "0.9.5",
-            "nextflow": "26.10.0"
+            "nextflow": "26.10.8"
         }
     }
 }

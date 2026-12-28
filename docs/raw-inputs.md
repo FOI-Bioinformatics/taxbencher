@@ -1,592 +1,135 @@
-# Raw Profiler Input Guide
+# Input Formats
 
-This guide describes how to use raw taxonomic profiler outputs directly with taxbencher, without requiring pre-standardization through taxpasta.
+taxbencher accepts two kinds of profiles in the samplesheet column `taxpasta_file`:
 
-## Overview
+1. **taxpasta tables** (`.tsv` or `.txt`, also gzipped), as written by `taxpasta standardise`, `taxpasta merge` or
+   nf-core/taxprofiler
+2. **Raw profiler output**, which the pipeline converts with `taxpasta standardise` (taxpasta 0.7.0)
 
-taxbencher automatically detects and standardizes raw profiler outputs using the integrated TAXPASTA_STANDARDISE module. You can provide either:
+Both kinds can be mixed in one samplesheet. The samplesheet columns are described in the [usage guide](usage.md#samplesheet-format).
 
-1. **Pre-standardized** taxpasta TSV files (`.tsv`, `.txt`)
-2. **Raw profiler outputs** (automatically standardized during pipeline execution)
+## Format detection
 
-The pipeline determines which inputs need standardization from the file extension **and** the header: a `.tsv`/`.txt` file whose header row contains `taxonomy_id` and `count` is treated as taxpasta output, anything else is standardised with taxpasta (so raw DIAMOND or MEGAN6 text files are handled correctly).
+A `.tsv` or `.txt` file whose first line contains the column `taxonomy_id` and a count column (`count`, or the column named in
+`count_column`) is a taxpasta table and is used directly. Everything else is raw output, including `.tsv` and `.txt` files
+without a `taxonomy_id` column. Two special cases:
 
-## Supported Profilers
+- A table with a `taxonomy_id` column but without the count column stops the run with a message that lists the columns.
+- Raw Bracken output also has a `taxonomy_id` column; it is recognised by its `taxonomy_lvl` column.
 
-taxbencher supports all profilers compatible with [taxpasta](https://taxpasta.readthedocs.io/):
+The header of remote files is read as well. If this fails, a warning is shown and `.tsv` and `.txt` files are taken as
+taxpasta tables.
 
-| Profiler        | Supported Versions | Common Extensions           | Format Description                                                            |
-| --------------- | ------------------ | --------------------------- | ----------------------------------------------------------------------------- |
-| **Bracken**     | Latest             | `.kreport`, `.bracken`      | Kraken-style report with re-estimated abundances                              |
-| **Centrifuge**  | Latest             | `.report`                   | 6-column TSV: percentage, numReads, numUniqueReads, rank, taxID, name         |
-| **DIAMOND**     | Latest             | `.diamond`, `.tsv`          | Taxonomic assignment output from DIAMOND+MEGAN workflow                       |
-| **ganon**       | Latest             | `.ganon`, `.out`            | ganon taxonomic profiling output                                              |
-| **Kaiju**       | Latest             | `.kaiju`, `.out`            | Kaiju taxonomic classification summary                                        |
-| **KMCP**        | Latest             | `.kmcp`, `.out`             | KMCP profiling results                                                        |
-| **Kraken2**     | Latest             | `.kreport`, `.kreport2`     | 6-column report: percentage, clade_reads, taxon_reads, rank, taxID, name      |
-| **KrakenUniq**  | Latest             | `.krakenuniq`, `.kreport`   | KrakenUniq-specific report format                                             |
-| **MEGAN6/MALT** | MEGAN6             | `.megan`, `.rma6`           | MEGAN6 taxonomic summary files                                                |
-| **MetaPhlAn**   | 3.x, 4.x           | `.profile`, `.mpa`, `.mpa3` | 4-column TSV: clade_name, NCBI_tax_id, relative_abundance, additional_species |
-| **mOTUs**       | Latest             | `.motus`, `.out`            | mOTUs taxonomic profiling output                                              |
+## Raw profiler output
 
-## File Extension Detection
+The `classifier` column must hold the taxpasta name of the profiler. Case is ignored, and names starting with
+`metaphlan` (e.g. `MetaPhlAn4`) mean `metaphlan`. File extensions other than `.tsv` and `.txt` have no meaning. taxpasta
+accepts one kind of file per profiler:
 
-The pipeline inspects extension and header to determine processing:
+| `classifier` | Accepted file                                                    | Written by                                                                       | taxpasta page                                                                           |
+| ------------ | ---------------------------------------------------------------- | -------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------- |
+| `bracken`    | Table with header, 7 columns                                     | `bracken -o <file>`; not the Kraken-style report (`-w`)                          | [Bracken](https://taxpasta.readthedocs.io/en/latest/supported_profilers/bracken/)       |
+| `centrifuge` | Kraken-style report, 6 columns                                   | `centrifuge-kreport -x <index> <output>`; not `centrifuge -S` or `--report-file` | [Centrifuge](https://taxpasta.readthedocs.io/en/latest/supported_profilers/centrifuge/) |
+| `diamond`    | One row per read, 3 columns                                      | `diamond blastx --outfmt 102`                                                    | [DIAMOND](https://taxpasta.readthedocs.io/en/latest/supported_profilers/diamond/)       |
+| `ganon`      | Report (`.tre`), 9 columns                                       | `ganon report`                                                                   | [ganon](https://taxpasta.readthedocs.io/en/latest/supported_profilers/ganon/)           |
+| `kaiju`      | Table with header, 5 columns                                     | `kaiju2table -r <rank>`; not the output of `kaiju`                               | [Kaiju](https://taxpasta.readthedocs.io/en/latest/supported_profilers/kaiju/)           |
+| `kmcp`       | Table with header, 17 columns                                    | `kmcp profile`                                                                   | [KMCP](https://taxpasta.readthedocs.io/en/latest/supported_profilers/kmcp/)             |
+| `kraken2`    | Report, 6 columns (8 with `--report-minimizer-data`)             | `kraken2 --report <file>`; not `--output`                                        | [Kraken2](https://taxpasta.readthedocs.io/en/latest/supported_profilers/kraken2/)       |
+| `krakenuniq` | Report with 2 comment lines and a header, 9 columns              | `krakenuniq --report-file <file>`                                                | [KrakenUniq](https://taxpasta.readthedocs.io/en/latest/supported_profilers/krakenuniq/) |
+| `megan6`     | Taxonomy ID and count, 2 columns (MEGAN6 or MALT)                | `rma2info -i <file.rma6> -c2c Taxonomy -o <file>`; not the `.rma6` file          | [MEGAN6/MALT](https://taxpasta.readthedocs.io/en/latest/supported_profilers/megan6/)    |
+| `metaphlan`  | Profile with `#` comment lines, 4 columns                        | `metaphlan -o <file>`                                                            | [MetaPhlAn](https://taxpasta.readthedocs.io/en/latest/supported_profilers/metaphlan/)   |
+| `motus`      | Profile with 3 comment lines, taxonomy IDs and counts, 3 columns | `motus profile -p -c -o <file>`                                                  | [mOTUs](https://taxpasta.readthedocs.io/en/latest/supported_profilers/motus/)           |
 
-### Standardized Format (Pass-Through)
+Notes:
 
-- `.tsv` / `.txt` files whose first line contains the columns `taxonomy_id` and `count`
-  (taxpasta `standardise`/`merge` output, optionally with `--add-name`, `--add-rank`,
-  `--add-lineage`, `--add-id-lineage`, `--add-rank-lineage` columns)
+- `kaiju2table` summarises the reads at one rank, so ranks below it are missing from the profile.
+- For ganon, taxpasta uses only the reads with a unique match, and it cuts IDs such as `562.9` to 562.
+- MetaPhlAn files need the fourth column (`additional_species`), which may be empty, and must not be gzipped. The files of
+  the other profilers may be gzipped (`.gz`).
+- `taxonomy_db: GTDB` is not possible with raw output, because no lineage columns are added; see
+  [taxonomy database](usage.md#taxonomy-database---taxdump).
 
-**These files bypass standardization** and go directly to bioboxes conversion. When the lineage
-columns are present they are used for TAXPATH/TAXPATHSN and no NCBI taxonomy database is needed.
-
-### Raw Formats (Auto-Standardized)
-
-All other files (including `.tsv`/`.txt` files without a taxpasta header) trigger the TAXPASTA_STANDARDISE module; the `classifier` column must then be one of taxpasta's profiler names (`bracken`, `centrifuge`, `diamond`, `ganon`, `kaiju`, `kmcp`, `kraken2`, `krakenuniq`, `megan6`, `metaphlan`, `motus`):
-
-- `.kreport`, `.kreport2` - Kraken2/Bracken
-- `.report` - Centrifuge
-- `.out` - Kaiju/ganon/KMCP/mOTUs
-- `.profile`, `.mpa`, `.mpa3` - MetaPhlAn
-- `.diamond` - DIAMOND
-- `.motus` - mOTUs
-- `.megan`, `.rma6` - MEGAN6
-- `.krakenuniq` - KrakenUniq
-- `.kaiju` - Kaiju
-- `.bracken` - Bracken
-- `.ganon` - ganon
-- `.kmcp` - KMCP
-
-## Samplesheet Format
-
-### Example with Raw Profiler Outputs
-
-```csv
-sample_id,label,classifier,taxpasta_file,taxonomy_db
-sample1,sample1_kraken2,kraken2,/path/to/sample1.kreport,NCBI
-sample1,sample1_metaphlan,metaphlan,/path/to/sample1.profile,NCBI
-sample1,sample1_centrifuge,centrifuge,/path/to/sample1.report,NCBI
-sample2,sample2_kaiju,kaiju,/path/to/sample2.kaiju.out,NCBI
-sample2,sample2_bracken,bracken,/path/to/sample2.bracken,NCBI
-```
-
-### Example with Pre-Standardized Files
-
-```csv
-sample_id,label,classifier,taxpasta_file,taxonomy_db
-sample1,sample1_kraken2,kraken2,/path/to/sample1_kraken2.tsv,NCBI
-sample1,sample1_metaphlan,metaphlan,/path/to/sample1_metaphlan.tsv,NCBI
-```
-
-### Mixed Format (Both Raw and Standardized)
-
-```csv
-sample_id,label,classifier,taxpasta_file,taxonomy_db
-sample1,sample1_kraken2,kraken2,/path/to/sample1.kreport,NCBI
-sample1,sample1_metaphlan,metaphlan,/path/to/sample1_metaphlan.tsv,NCBI
-sample2,sample2_centrifuge,centrifuge,/path/to/sample2_centrifuge.tsv,NCBI
-```
-
-The pipeline handles mixed inputs automatically. Relative paths are resolved against the samplesheet's
-directory, then the launch directory; absolute paths and remote URIs (`s3://`, `https://`, ...) are used as given.
-
-## Column Specifications
-
-### Required Columns
-
-1. **sample_id** (string, no spaces, commas or pipes)
-   - Biological sample identifier for grouping results; must equal a `@SampleID` of the gold standard
-   - Example: `sample1`, `patient_42`, `site_A`
-
-2. **label** (string, unique, no spaces, commas or pipes)
-   - Name of this profile in OPAL and in all outputs, e.g. `sample1_kraken2`
-
-3. **classifier** (string, no spaces)
-   - Taxonomic profiler name
-   - Must match one of the supported profilers
-   - Example: `kraken2`, `metaphlan`, `centrifuge`
-
-4. **taxpasta_file** (file path)
-   - Path to profiler output file (absolute, relative to the samplesheet, or a remote URI)
-   - Must exist and be readable
-   - Extension and header determine processing (standardized vs. raw)
-
-### Optional Columns
-
-5. **taxonomy_db** (string, default: `NCBI`)
-   - Taxonomy database used by the profiler
-   - Options: `NCBI`, `GTDB`
-   - `NCBI` profiles get their lineages from the NCBI taxdump (`--taxdump`, read with taxopy); `GTDB`
-     profiles must carry taxpasta lineage columns (`--add-id-lineage --add-rank-lineage --add-lineage` with a
-     GTDB taxonomy) because the pipeline only resolves NCBI taxonomy IDs
+With `--save_standardised_profiles`, the tables made from raw output are saved in `taxpasta_standardise/`.
 
 ## Abundance semantics
 
-taxpasta's `count` column has different meanings per profiler and the conversion to CAMI format accounts for
-that (`--abundance-mode` of `bin/taxpasta_to_bioboxes.py`, chosen from the `classifier` column):
+taxpasta's `count` column does not mean the same for every profiler. The conversion to CAMI format has two modes:
 
 | Mode     | Profilers                                                                            | Meaning of `count`                                                  | Conversion                                                      |
 | -------- | ------------------------------------------------------------------------------------ | ------------------------------------------------------------------- | --------------------------------------------------------------- |
 | `direct` | kraken2, krakenuniq, centrifuge, bracken, kaiju, kmcp, ganon, diamond, megan6, motus | reads assigned directly to the taxon                                | summed over all descendants to obtain clade abundances per rank |
 | `clade`  | metaphlan                                                                            | cumulative clade relative abundance (every lineage level is listed) | used as is                                                      |
 
-Choosing the wrong mode produces per-rank sums above 100 % and the conversion fails with an explicit message.
-Override per row with `abundance_mode` in the module `meta` map if a custom profile needs the other mode.
+The mode follows from the `classifier` column (`clade` if the name starts with `metaphlan`), unless the samplesheet column
+`abundance_mode` sets it. Cumulative values converted as `direct` are not detected, because the result still sums to 100 %.
+Set `abundance_mode` to `clade` if a profile lists cumulative values under another classifier name.
 
-## Format Requirements by Profiler
+## Output of nf-core/taxprofiler
 
-### Bracken
-
-**Format**: Kraken-style report (6 columns, tab-separated)
-
-```
-percentage  clade_reads  taxon_reads  rank  taxID  scientific_name
-```
-
-**Extensions**: `.kreport`, `.bracken`
-
-### Centrifuge
-
-**Format**: Report format (6 columns, tab-separated)
-
-```
-percentage  numReads  numUniqueReads  rank  taxID  name
-```
-
-**Extensions**: `.report`
-
-**Example**:
-
-```
-50.00	5	5	S	562	Escherichia coli
-30.00	3	3	S	1280	Staphylococcus aureus
-20.00	2	2	S	272631	Burkholderia pseudomallei
-```
-
-### DIAMOND
-
-**Format**: DIAMOND taxonomic assignment output
-**Extensions**: `.diamond`, `.tsv`
-
-### ganon
-
-**Format**: ganon profiling output
-**Extensions**: `.ganon`, `.out`
-
-### Kaiju
-
-**Format**: Kaiju summary table
-**Extensions**: `.kaiju`, `.out`
-
-### KMCP
-
-**Format**: KMCP profiling results
-**Extensions**: `.kmcp`, `.out`
-
-### Kraken2
-
-**Format**: Report format (6 columns, tab-separated)
-
-```
-percentage  clade_reads  taxon_reads  rank  taxID  scientific_name
-```
-
-**Extensions**: `.kreport`, `.kreport2`
-
-**Example**:
-
-```
- 99.95	9995	9995	U	0	unclassified
-  0.05	5	0	R	1	root
-  0.03	3	0	D	2	  Bacteria
-  0.02	2	0	P	1224	    Pseudomonadota
-  0.01	1	1	G	561	            Escherichia
-```
-
-### KrakenUniq
-
-**Format**: KrakenUniq-specific report
-**Extensions**: `.krakenuniq`, `.kreport`
-
-### MEGAN6/MALT
-
-**Format**: MEGAN6 taxonomic summary
-**Extensions**: `.megan`, `.rma6`
-
-### MetaPhlAn
-
-**Format**: Profile format (4 columns, tab-separated)
-
-```
-clade_name  NCBI_tax_id  relative_abundance  additional_species
-```
-
-**Extensions**: `.profile`, `.mpa`, `.mpa3`
-
-**Example**:
-
-```
-#clade_name	NCBI_tax_id	relative_abundance	additional_species
-k__Bacteria	2	98.5
-p__Proteobacteria	1224	85.3
-c__Gammaproteobacteria	1236	75.2
-o__Enterobacterales	91347	60.1
-f__Enterobacteriaceae	543	55.0
-g__Escherichia	561	50.0
-s__Escherichia_coli	562	50.0
-```
-
-**Note**: MetaPhlAn files must have 4 columns. The `additional_species` column may be empty but must be present.
-
-### mOTUs
-
-**Format**: mOTUs profiling output
-**Extensions**: `.motus`, `.out`
-
-## Workflow Architecture
-
-### Automatic Format Detection
-
-The pipeline uses Nextflow channel branching to detect formats:
-
-```groovy
-ch_samplesheet
-    .branch { meta, file ->
-        raw: !(file.toString().endsWith('.tsv') || file.toString().endsWith('.txt'))
-        standardised: file.toString().endsWith('.tsv') || file.toString().endsWith('.txt')
-    }
-    .set { ch_branched }
-```
-
-### Processing Flow
-
-```
-Raw Profiler Outputs (.kreport, .report, .profile, etc.)
-    ↓
-[TAXPASTA_STANDARDISE] - Convert to taxpasta TSV format
-    ↓
-    ├──→ Mix with pre-standardized files (.tsv, .txt)
-    ↓
-[TAXPASTA_TO_BIOBOXES] - Convert to CAMI Bioboxes format
-    ↓
-[OPAL] - Evaluate against gold standard
-    ↓
-Results
-```
-
-### Channel Operations
-
-1. **Branch**: Split inputs by format
-   - `raw`: Files needing standardization
-   - `standardised`: Files ready for bioboxes conversion
-
-2. **Standardize**: Run taxpasta on raw files
-
-   ```groovy
-   TAXPASTA_STANDARDISE(ch_branched.raw)
-   ```
-
-3. **Mix**: Combine standardized outputs
-
-   ```groovy
-   ch_taxpasta = TAXPASTA_STANDARDISE.out.tsv.mix(ch_branched.standardised)
-   ```
-
-4. **Convert**: Transform to bioboxes format
-   ```groovy
-   TAXPASTA_TO_BIOBOXES(ch_taxpasta)
-   ```
-
-## Integration with nf-core/taxprofiler
-
-taxbencher is designed to work seamlessly with outputs from [nf-core/taxprofiler](https://nf-co.re/taxprofiler).
-
-### Using taxprofiler Outputs
-
-If you ran taxprofiler with `--run_taxpasta`, use the standardized TSV files:
+[nf-core/taxprofiler](https://nf-co.re/taxprofiler) runs taxpasta when `--run_profile_standardisation` is set:
 
 ```bash
-# taxprofiler output
-taxprofiler_results/taxpasta/*.tsv
+nextflow run nf-core/taxprofiler \
+  --input samplesheet.csv --databases databases.csv \
+  --run_kraken2 --run_metaphlan --perform_runmerging \
+  --run_profile_standardisation \
+  --outdir taxprofiler_results -profile docker
 ```
 
-**Samplesheet**:
+It writes one table per profiler and database, `taxpasta/<tool>_<database>*.tsv`
+([documentation](https://nf-co.re/taxprofiler/output#taxpasta)):
 
-```csv
-sample,classifier,taxpasta_file,taxonomy_db
-sample1,kraken2,taxprofiler_results/taxpasta/sample1_kraken2.tsv,NCBI
-sample1,metaphlan,taxprofiler_results/taxpasta/sample1_metaphlan.tsv,NCBI
+- With several profiles, the table has one column of counts per profile, named after the profile file without its last
+  extension, e.g. `sample1_run1_db1.kraken2.kraken2.report`. With `--perform_runmerging`, the run (`run1`) is missing from
+  the name. List the table once per sample and name the column in `count_column`.
+- With a single profile, the column is named `count`, and `count_column` stays empty.
+
+Show the names with `head -n 1 <table>`, since they depend on the profiler and the taxprofiler version:
+
+```csv title="samplesheet.csv"
+sample_id,label,classifier,taxpasta_file,count_column
+sample1,sample1_kraken2,kraken2,taxprofiler_results/taxpasta/kraken2_db1.tsv,sample1_db1.kraken2.kraken2.report
+sample2,sample2_kraken2,kraken2,taxprofiler_results/taxpasta/kraken2_db1.tsv,sample2_db1.kraken2.kraken2.report
+sample1,sample1_metaphlan,metaphlan,taxprofiler_results/taxpasta/metaphlan_db2.tsv,sample1_db2.metaphlan_profile
+sample2,sample2_metaphlan,metaphlan,taxprofiler_results/taxpasta/metaphlan_db2.tsv,sample2_db2.metaphlan_profile
 ```
 
-If you have raw profiler outputs from taxprofiler:
+- The `classifier` of MetaPhlAn tables must start with `metaphlan`, because their values are cumulative.
+- MALT tables are named `megan6_<database>.tsv`.
+- For Bracken, use `bracken_<database>.tsv`. The table `kraken2_<database>-bracken.tsv` holds the counts before the
+  re-estimation.
+- Profiles of several sequencing runs of a sample are not added up by taxbencher; use `--perform_runmerging`.
+- Use the `variant` column for several databases of one profiler.
+- Column names may only contain letters, digits, `.`, `_` and `-`; change other names in the table.
+- sylph, melon and MetaCache results are not standardised by taxprofiler and cannot be used.
+
+Without `--run_profile_standardisation`, the raw files of taxprofiler can be listed instead, if they are of the kind given in
+the table above (for Centrifuge `*.centrifuge.txt`, for Kaiju `*.kaijutable.txt`).
+
+## Checking files before a run
+
+The [helper scripts](usage.md#helper-scripts) check the layout without running the pipeline:
 
 ```bash
-# taxprofiler raw outputs
-taxprofiler_results/kraken2/*.kreport
-taxprofiler_results/metaphlan/*.profile
-taxprofiler_results/centrifuge/*.report
-```
-
-**Samplesheet**:
-
-```csv
-sample,classifier,taxpasta_file,taxonomy_db
-sample1,kraken2,taxprofiler_results/kraken2/sample1.kreport,NCBI
-sample1,metaphlan,taxprofiler_results/metaphlan/sample1.profile,NCBI
-sample1,centrifuge,taxprofiler_results/centrifuge/sample1.report,NCBI
-```
-
-## Validation
-
-### Pre-Flight Checks
-
-Before running the pipeline, validate your files:
-
-**For raw profiler outputs** (NEW in v1.0.2):
-
-```bash
-# Validate file format matches profiler expectations
-python3 bin/validate_profiler_format.py kraken2 /path/to/sample.kreport
-python3 bin/validate_profiler_format.py metaphlan /path/to/sample.profile
-python3 bin/validate_profiler_format.py centrifuge /path/to/sample.report
-
-# Show format specification for a profiler
+# Raw output: number of columns, header, taxonomy IDs and counts
+python3 bin/validate_profiler_format.py kraken2 sample1.kreport
 python3 bin/validate_profiler_format.py kraken2 --show-spec
+
+# taxpasta tables, also with one column per sample
+python3 bin/validate_taxpasta.py --strict sample1_kraken2.tsv
+python3 bin/validate_taxpasta.py --strict --count-column sample1_db1.kraken2.kraken2.report kraken2_db1.tsv
 ```
 
-**For standardized files**:
+### "Unexpected report format. It has X columns but only Y are expected"
+
+taxpasta received another kind of file than the one in the table above, for example the output per read of Centrifuge
+(8 columns) instead of the report of `centrifuge-kreport` (6 columns).
+
+### Profiles in the results
+
+`taxpasta_to_bioboxes/` holds the converted profile of each row and a table with its
+[conversion quality](output.md#conversion-quality). Check a profile with:
 
 ```bash
-python3 bin/validate_taxpasta.py /path/to/sample.tsv
+python3 bin/validate_bioboxes.py --strict results/taxpasta_to_bioboxes/sample1_kraken2.bioboxes
 ```
-
-**For gold standard**:
-
-```bash
-python3 bin/validate_bioboxes.py gold_standard.bioboxes
-```
-
-### Common Issues
-
-#### Issue: "Unexpected report format. It has X columns but only Y are expected"
-
-**Cause**: Profiler output format doesn't match taxpasta expectations
-
-**Solutions**:
-
-- Verify profiler version compatibility
-- Check that output file is in the correct format (e.g., Centrifuge report, not classification output)
-- Consult profiler documentation for output format options
-
-#### Issue: "Column not found in header"
-
-**Cause**: Missing required columns in profiler output
-
-**Solutions**:
-
-- MetaPhlAn files must have 4 columns (including `additional_species`)
-- Centrifuge must use report format (6 columns), not classification format (8 columns)
-- Check profiler run parameters to ensure correct output format
-
-#### Issue: "File extension not recognized"
-
-**Cause**: File extension not in schema validation pattern
-
-**Solutions**:
-
-- Use one of the supported extensions listed above
-- Rename file to use standard extension (e.g., `.kreport` for Kraken2)
-- For standardized files, use `.tsv` or `.txt`
-
-## Testing
-
-The pipeline includes comprehensive tests for raw profiler inputs:
-
-**Test raw profiler standardization**:
-
-```bash
-nf-test test modules/local/taxpasta_standardise/tests/main.nf.test
-```
-
-**Test full pipeline with raw inputs**:
-
-```bash
-nextflow run . -profile test_raw,conda
-```
-
-**Test with your own data**:
-
-```bash
-nextflow run . \
-  --input samplesheet_raw.csv \
-  --gold_standard gold_standard.bioboxes \
-  --outdir results \
-  -profile docker
-```
-
-**Save standardised profiles** (optional):
-
-```bash
-nextflow run . \
-  --input samplesheet_raw.csv \
-  --gold_standard gold_standard.bioboxes \
-  --save_standardised_profiles \
-  --outdir results \
-  -profile docker
-```
-
-When `--save_standardised_profiles` is used, the intermediate taxpasta TSV files will be saved to `results/taxpasta_standardise/` for inspection or reuse.
-
-## Performance Considerations
-
-### When to Pre-Standardize
-
-**Use raw inputs** when:
-
-- Working with fresh profiler outputs
-- Processing outputs from nf-core/taxprofiler without taxpasta
-- Simplifying workflow (one less manual step)
-
-**Pre-standardize with taxpasta** when:
-
-- Processing large batches (can parallelize independently)
-- Reusing standardized files across multiple analyses
-- Troubleshooting format issues (easier to inspect TSV)
-
-### Resource Requirements
-
-The TAXPASTA_STANDARDISE module is lightweight:
-
-- CPU: 2 cores (default)
-- Memory: 6 GB (default)
-- Time: < 1 minute per file (typically)
-
-For large files or many samples, consider:
-
-- Running on compute cluster with parallel execution
-- Using `-profile conda` or `-profile singularity` for better reproducibility
-- Adjusting `conf/base.config` resource allocations if needed
-
-## References
-
-- **taxpasta documentation**: https://taxpasta.readthedocs.io/
-- **nf-core/taxprofiler**: https://nf-co.re/taxprofiler
-- **CAMI Bioboxes format**: https://github.com/bioboxes/rfc/tree/master/data-format
-- **Supported profilers**: https://taxpasta.readthedocs.io/en/latest/supported_profilers/
-
-## Example Workflows
-
-### Workflow 1: Kraken2 + MetaPhlAn Comparison
-
-```bash
-# Samplesheet: samplesheet.csv
-# sample,classifier,taxpasta_file,taxonomy_db
-# sample1,kraken2,data/sample1.kreport,NCBI
-# sample1,metaphlan,data/sample1.profile,NCBI
-
-nextflow run FOI-Bioinformatics/taxbencher \
-  --input samplesheet.csv \
-  --gold_standard gold_standard.bioboxes \
-  --outdir results/kraken_vs_metaphlan \
-  -profile docker
-```
-
-### Workflow 2: Multi-Tool Benchmarking
-
-```bash
-# Samplesheet with 5 profilers per sample
-# sample,classifier,taxpasta_file,taxonomy_db
-# sample1,kraken2,data/sample1.kreport,NCBI
-# sample1,metaphlan,data/sample1.profile,NCBI
-# sample1,centrifuge,data/sample1.report,NCBI
-# sample1,kaiju,data/sample1.kaiju.out,NCBI
-# sample1,bracken,data/sample1.bracken,NCBI
-
-nextflow run FOI-Bioinformatics/taxbencher \
-  --input samplesheet_multitool.csv \
-  --gold_standard gold_standard.bioboxes \
-  --outdir results/multitool_benchmark \
-  -profile singularity \
-  -resume
-```
-
-### Workflow 3: Mixed Standardized and Raw
-
-```bash
-# Samplesheet mixing formats
-# sample,classifier,taxpasta_file,taxonomy_db
-# sample1,kraken2,standardized/sample1_kraken2.tsv,NCBI
-# sample1,metaphlan,raw/sample1.profile,NCBI
-# sample2,centrifuge,raw/sample2.report,NCBI
-
-nextflow run FOI-Bioinformatics/taxbencher \
-  --input samplesheet_mixed.csv \
-  --gold_standard gold_standard.bioboxes \
-  --outdir results/mixed_formats \
-  -profile conda
-```
-
-## Troubleshooting
-
-### Enable Verbose Logging
-
-```bash
-nextflow run . -profile test_raw,docker -with-trace -with-report -with-timeline
-```
-
-### Check Standardization Output
-
-Standardized files are published to:
-
-```
-results/taxpasta_standardise/
-├── sample1_kraken2_standardised.tsv
-├── sample1_metaphlan_standardised.tsv
-└── sample1_centrifuge_standardised.tsv
-```
-
-Inspect these files to verify standardization:
-
-```bash
-head results/taxpasta_standardise/sample1_kraken2_standardised.tsv
-```
-
-Expected format:
-
-```
-taxonomy_id	count
-562	50
-1280	30
-272631	20
-```
-
-### Check Bioboxes Conversion
-
-Bioboxes files are published to:
-
-```
-results/taxpasta_to_bioboxes/
-├── sample1_kraken2.bioboxes
-├── sample1_metaphlan.bioboxes
-└── sample1_centrifuge.bioboxes
-```
-
-Validate bioboxes format:
-
-```bash
-python3 bin/validate_bioboxes.py results/taxpasta_to_bioboxes/sample1_kraken2.bioboxes
-```
-
-### Debug Profile Detection
-
-Add this to your samplesheet to test detection:
-
-```csv
-sample,classifier,taxpasta_file,taxonomy_db
-test_raw,kraken2,test.kreport,NCBI
-test_std,kraken2,test.tsv,NCBI
-```
-
-The `.kreport` file will trigger standardization, `.tsv` will not.

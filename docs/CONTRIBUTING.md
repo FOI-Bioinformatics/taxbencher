@@ -81,6 +81,14 @@ GitHub Actions runs the pipeline on this data to ensure it runs through and exit
 If there are any failures then the automated tests fail.
 These tests are run with the latest available version of Nextflow and the minimum required version specified in the pipeline code.
 
+### Release
+
+- [ ] On `dev`, set the version without `dev` using nf-core/tools (`nf-core pipelines bump-version`), and add the version and date to `CHANGELOG.md`.
+- [ ] Open a pull request from `dev` to `main`, and merge it when the full test matrix has passed.
+- [ ] Tag the merge commit on `main` with `v` and the version, for example `v1.6.0`, and check that `manifest.version` in that commit is the same.
+- [ ] Publish a GitHub release for the tag with the changelog text and the known limitations.
+- [ ] On `dev`, set the version to the next `dev` version.
+
 ### Patch release
 
 > [!WARNING]

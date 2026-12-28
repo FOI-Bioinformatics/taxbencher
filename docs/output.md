@@ -53,6 +53,7 @@ TAXPATH structure, per-rank abundance sums (each rank must sum to <= 100 %) and 
 
 - `taxpasta_to_bioboxes/`
   - `<label>.bioboxes` - Converted profiles in CAMI Bioboxes format (one per taxonomic profile)
+  - `<label>_conversion_qc.tsv` - Shares of the input that were used in, or are missing from, the profile
 
 </details>
 
@@ -86,6 +87,39 @@ from the denominator unless `--include_unclassified` is set. Each profile contai
 562	species	2|1224|1236|91347|543|561|562	Bacteria|Pseudomonadota|Gammaproteobacteria|Enterobacterales|Enterobacteriaceae|Escherichia|Escherichia coli	45.500000
 ```
 
+#### Conversion quality
+
+`<label>_conversion_qc.tsv` has one row; the MultiQC report shows the rows of all profiles in the table "Conversion
+quality". All values except `label` are percentages of the total input of the profile, including unclassified, and
+add up to 100:
+
+| Column             | Content                                                                                                                                         |
+| ------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| `label`            | Profile label of the samplesheet                                                                                                                |
+| `classified`       | Abundance placed at one or more of the ranks in `@Ranks`, i.e. used in the profile (in percent)                                                 |
+| `unclassified_pct` | Abundance in taxonomy ID 0                                                                                                                      |
+| `unresolved_pct`   | Abundance on taxonomy IDs without a lineage, which is missing from the profile                                                                  |
+| `above_rank_pct`   | Abundance on resolved taxa that cannot be placed at a reported rank, because they are above the highest one (e.g. root or "cellular organisms") |
+
+- **Direct counts** (Kraken2, Centrifuge, ...): the total is the sum of all counts, and each count belongs to one column.
+- **Clade abundances** (MetaPhlAn): a value includes those of the taxa below it, so only taxa without a listed ancestor
+  are summed. An unresolved taxon counts in `unresolved_pct` only as far as its abundance is not part of a taxon in the
+  profile; otherwise it is missing at the lower ranks only. This is known if the profile has the `id_lineage` column.
+  Without it, `unresolved_pct` is an estimate, usually a lower bound:
+  - The free part of the total (100 %) is what the taxa in the profile and taxonomy ID 0 leave. If taxonomy ID 0 is larger
+    than what the taxa leave, it also holds rows without a taxonomy ID (common with MetaPhlAn 4) and is ignored here.
+  - If the unresolved values add up to the free part (equal values counted once or separately), all of it is taken to be unresolved. This is the highest possible value.
+  - Otherwise only an unresolved taxon with a larger value than every taxon in the profile is counted, because it cannot
+    be part of one of them. This applies whatever taxonomy ID 0 holds.
+
+  The conversion log (`.command.err` in the work directory of the task) then gives the possible range. The abundance may
+  be underestimated, for example when an unresolved phylum has several unresolved classes and a resolved phylum is
+  larger; the percentages in the profile are then too high.
+
+The percentages in the profile are relative to `classified`, `unresolved_pct` and, for direct counts, `above_rank_pct`
+together, and also to `unclassified_pct` with `--include_unclassified`. The conversion stops if `unresolved_pct` is above
+`--max_unresolved_pct` (default 50).
+
 ### OPAL
 
 <details markdown="1">
@@ -107,17 +141,17 @@ from the denominator unless `--include_unclassified` is set. Each profile contai
 
 OPAL runs once per biological sample (sample_id), evaluating all classifiers for that sample together. Each sample gets its own OPAL results directory.
 
-OPAL computes comprehensive benchmarking metrics for each classifier within the sample:
+OPAL computes these metrics for each classifier within the sample:
 
 #### Accuracy Metrics
 
-- **Precision** - Fraction of predicted taxa that are correct
-- **Recall** - Fraction of true taxa that were detected
+- **Purity** (precision) - Fraction of predicted taxa that are correct
+- **Completeness** (recall) - Fraction of true taxa that were detected
 - **F1 Score** - Harmonic mean of precision and recall
 
 #### Distance Metrics
 
-- **UniFrac** - Phylogenetic distance considering evolutionary relationships
+- **UniFrac** - Distance between the profiles on the taxonomic tree
 - **L1 Norm** - Manhattan distance between abundance profiles
 - **L2 Norm** - Euclidean distance
 - **Bray-Curtis** - Ecological dissimilarity index
@@ -163,7 +197,7 @@ converted classifier profiles.
 #### Metrics table (`*_metrics_wide.tsv`)
 
 OPAL writes metrics in a long format (`tool, rank, metric, sample, value`). This table pivots them to one row
-per `tool` (label) and `rank`, with the samplesheet `classifier` in its own column and one column per metric (Completeness, Purity, F1 score, L1 norm error, Bray-Curtis
+per `tool` (label) and `rank`, with the samplesheet `classifier` (with `_<variant>`, if given) in its own column and one column per metric (Completeness, Purity, F1 score, L1 norm error, Bray-Curtis
 distance, Shannon diversity, True/False positives, False negatives, Taxon counts, ...). Rank independent
 metrics (weighted and unweighted UniFrac) are repeated on every rank row of a tool.
 
@@ -188,6 +222,16 @@ placeholder page is written.
 | log2_ratio   | log2(observed / expected); `+inf` for false positives, `-inf` for false negatives |
 | status       | `TP` (in both), `FP` (classifier only) or `FN` (gold standard only)               |
 
+The table covers only the ranks for which the sample has entries with an abundance above zero in the gold standard,
+the same ranks that OPAL evaluates. Predictions at other ranks are left out, and the comparison report and the log
+of the task name these ranks. Strain identifiers of the form `N.M` in CAMI gold standards are not NCBI taxonomy IDs, so profilers cannot
+report them and they are counted as `FN` at strain rank.
+
+The table and the TP/FP/FN counts in the report use the unfiltered, unnormalised profiles. With `--opal_filter`, the counts
+can therefore differ from those of OPAL, and with `--opal_normalize` the abundances. `--opal_ranks` has no influence:
+it only sets the ranks of the ranking in OPAL's `results.html`, while `results.tsv`, the tables per sample and the
+benchmark summary cover all ranks of the gold standard.
+
 No p-values are reported: with a single profile per classifier there is no replication to test against, so
 the comparison is descriptive. Use `--diff-min-abs` (module `ext.args`) to restrict the table to larger
 differences (the TP/FP/FN counts in the report always use all taxa).
@@ -204,7 +248,7 @@ and classifier, the full metrics table and a TP/FP/FN summary per classifier and
 
 - `benchmark_summary/`
   - `benchmark_summary.tsv` - Per classifier, rank and metric: `n_samples`, `n_missing`, `mean`, `median`, `sd`, `min`, `max` over all samples
-  - `benchmark_ranking.tsv` - Direction-aware rank of every classifier per metric at the summary rank (1 = best) and an overall mean rank; classifiers with missing values for a metric are ranked last for it
+  - `benchmark_ranking.tsv` - Direction-aware rank of every classifier per metric at the summary rank (1 = best) and an overall mean rank, computed on the samples that the classifiers have in common (columns below)
   - `benchmark_table_mqc.tsv`, `benchmark_f1_by_rank_mqc.tsv`, `benchmark_l1_by_rank_mqc.tsv` - MultiQC custom content
 
 </details>
@@ -212,11 +256,51 @@ and classifier, the full metrics table and a TP/FP/FN summary per classifier and
 **Description:**
 
 Aggregates the per-sample metric tables of all samples, pooling profiles by the samplesheet `classifier`
-column (labels are unique per profile, so they cannot be used to pool samples). If a classifier appears more
-than once in a sample (e.g. two databases), its labels are kept apart instead. `n_missing` counts samples in
-which OPAL reported no value (e.g. no prediction at that rank; a missing F1 score with a reported
+column, followed by `_<variant>` when the `variant` column is set (labels are unique per profile, so they cannot
+be used to pool samples). If such a name appears more than once in a sample (e.g. two databases without a
+`variant`), these rows are kept apart as `<name> (<label>)`, e.g. `kraken2 (s1_kraken2_db2)`, and a warning is
+logged. `n_missing` counts samples in which OPAL reported no value (e.g. no prediction at that rank; a missing F1 score with a reported
 Completeness counts as 0). With one sample the summary equals that sample's values. If the summary rank is
-absent from the results, the lowest available rank is used. The ranking uses Completeness, Purity, F1 score, L1 norm error, Bray-Curtis distance, weighted UniFrac
+absent from the results, the lowest available rank is used.
+
+`benchmark_summary.tsv` and the MultiQC table and graphs use all samples, so their means may cover different
+samples for different classifiers. The ranking uses only the shared samples: those in which every classifier has
+results at the ranking rank. For each metric:
+
+1. Shared samples in which no classifier has a value for the metric are left out, as they say nothing about it.
+2. Classifiers with a value in every remaining sample are ranked first, by their mean over these samples.
+3. The other classifiers follow. Those lacking fewer samples come first; among those lacking the same number, the
+   mean over the samples in which all of these incomplete classifiers have a value decides. They tie if that does
+   not separate them. Their `mean` is empty, as it would not cover the same samples as the others.
+   Means, and the mean ranks of the overall row, that agree to 12 decimals tie.
+4. If no classifier has a value in any shared sample, the metric is not ranked: `comparable` is `no`,
+   `rank_position` is empty and the metric does not enter the overall rank.
+
+The columns of `benchmark_ranking.tsv` are:
+
+| Column             | Content                                                                                    |
+| ------------------ | ------------------------------------------------------------------------------------------ |
+| `classifier`       | Pooled classifier name                                                                     |
+| `metric`           | Metric, or `Overall (mean rank)`                                                           |
+| `rank`             | Taxonomic rank of the ranking                                                              |
+| `mean`             | Mean over the ranked samples (empty if a value is missing); for the overall row, mean rank |
+| `n_missing`        | Ranked samples without a value (summed over metrics for the overall row)                   |
+| `n_samples_ranked` | Shared samples in which the metric is defined; for the overall row, all shared samples     |
+| `comparable`       | `yes`: ranked on shared samples. `no`: there are none, or the metric has no value in them  |
+| `rank_position`    | Position of the classifier, 1 = best                                                       |
+| `direction`        | Whether higher or lower values are better                                                  |
+
+The overall row is the mean of the `rank_position` values in the metric rows. Metrics without a position are not
+counted, and single metrics may rest on fewer samples than the `n_samples_ranked` of the overall row.
+
+If there is no shared sample, a warning is logged and every classifier is ranked on its own samples:
+`mean` is over its own values and `n_samples_ranked` counts them (its own samples in the overall row), and those
+lacking a value come after the others. With `comparable`
+= `no` the order should not be interpreted as a comparison. With one classifier the positions carry no
+information. Rows reported as `<name> (<label>)` because a name is listed twice in a sample
+are specific to that sample, so a run with several samples then has no shared sample.
+
+The ranking uses Completeness, Purity, F1 score, L1 norm error, Bray-Curtis distance, weighted UniFrac
 error and Jaccard index at the species rank by default (`--summary-rank` via the module `ext.args`); lower
 values rank first for the distance metrics. The MultiQC report shows the summary table and line graphs of mean
 F1 score and L1 norm error across ranks.
@@ -242,6 +326,8 @@ F1 score and L1 norm error across ranks.
 - **OPAL summary** table: Completeness, Purity, F1, L1 norm error, Bray-Curtis, UniFrac errors, Shannon
   diversity and TP/FP/FN counts at the species rank (configurable with `--summary-rank` in the
   `COMPARATIVE_ANALYSIS` `ext.args`) for every sample and classifier
+- **Conversion quality** table: [shares of the input](#conversion-quality) that were classified, unclassified, unresolved
+  or above the reported ranks, for every profile
 - **Benchmark summary across samples**: mean metrics per classifier, and line graphs of F1 score and L1 norm
   error by rank
 
@@ -271,23 +357,9 @@ F1 score and L1 norm error across ranks.
 
 ## Interpreting Results
 
-### Good Classifier Performance
-
-A good taxonomic classifier shows:
-
-- **High precision** (>0.9) - Few false positives
-- **High recall** (>0.8) - Detects most true taxa
-- **Low UniFrac distance** (<0.2) - Phylogenetically accurate
-- **High F1 score** (>0.85) - Balanced accuracy
-
-### Comparing Classifiers
-
-Use OPAL HTML report to compare:
-
-1. **Overall metrics** - Which classifier has highest F1?
-2. **Rank-specific** - Does performance vary by taxonomic level?
-3. **Beta diversity** - Are all classifiers consistently wrong, or differently wrong?
-4. **Species-level accuracy** - Critical for applications needing strain resolution
+High completeness and purity and low L1 norm, Bray-Curtis and UniFrac values mean better agreement with the gold standard.
+There are no general thresholds: the values depend on the community, the taxonomic rank and the reference databases, so
+compare classifiers on the same samples and ranks.
 
 ### Common Issues
 
@@ -315,9 +387,9 @@ Before interpreting results, verify:
 1. All input taxpasta files were valid (use `validate_taxpasta.py`)
 2. Gold standard format is correct (use `validate_bioboxes.py`)
 3. Pipeline completed without errors
-4. Check `pipeline_info/execution_report.html` for warnings
+4. Check `pipeline_info/execution_report_<timestamp>.html` for warnings
 
-For validation tools, see [Local Testing documentation](local_testing.md#validation-scripts).
+See [helper scripts](usage.md#helper-scripts).
 
 ## Additional Resources
 

@@ -5,9 +5,141 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## v1.6.0dev - unreleased
 
+### Upgrading from 1.5.0
+
+- Merged taxonomy IDs in the gold standard stop the run when a taxdump is used: run the repair command in the error message.
+- Gold standards with viruses made by `fix_gold_standard.py --fill-higher-ranks` may lack their superkingdom row: run the
+  script again with `--fill-higher-ranks`.
+- Profiles with more than 50 % of the input on taxonomy IDs absent from the taxonomy stop the run: use a matching taxdump,
+  or raise `--max_unresolved_pct`.
+- `classifier` values may only contain letters, digits, `.`, `_` and `-`, and may not start with `-`: rename others.
+- NCBI profiles with lineage columns are now converted with the taxdump if one is available: omit `--taxdump` to use the
+  columns alone, provided that all NCBI profiles have them.
+- Ranking values can change, as they cover only samples with results from every classifier: do not compare them with those
+  of 1.5.0, and check the column `comparable`.
+
+### Added
+
+- Optional samplesheet column `variant` (e.g. a database). The cross-sample summary pools profiles under
+  `<classifier>_<variant>`, so that two databases of one classifier are each summarised over samples. A warning is
+  logged when a classifier is listed more than once in a sample without it. The profiler and abundance mode are
+  still derived from `classifier`. A samplesheet in which two classifier/variant combinations give the same name
+  is rejected at start.
+- Optional samplesheet column `count_column`: reads one sample from a taxpasta table with one column per sample, as
+  written by nf-core/taxprofiler and `taxpasta merge`. Several rows may refer to the same file. Such a table without
+  `count_column` is rejected at start with a message that lists its columns; previously it was sent to taxpasta as raw
+  output.
+- `test_multisample` profile (two samples) and `tests/multisample.nf.test`.
+- `<label>_conversion_qc.tsv` and a MultiQC table "Conversion quality": classified, unclassified, unresolved and
+  above-rank shares of the total input of each profile.
+- `tests/results.nf.test` compares OPAL metrics with values calculated without OPAL, and tests `--opal_ranks`,
+  `--opal_normalize`, `--opal_filter`, `--include_unclassified` and profiler names in raw input. Module tests of failing tasks now check the reason.
+
+- `validate_taxpasta.py --count-column` checks one sample of a table with one column per sample.
+
 ### Changed
 
 - Version bumped to 1.6.0dev after the 1.5.0 release.
+- `validate_profiler_format.py` checks the column layouts read by taxpasta 0.7.0 instead of file extensions. It rejected
+  valid ganon, MEGAN6, DIAMOND and KMCP files. It also reads gzipped files, except for MetaPhlAn, where taxpasta 0.7.0 cannot read them, and
+  accepts `metaphlan*` names.
+- `validate_taxpasta.py` reads tables in the same way as the converter and therefore needs pandas.
+- Scripts that are given a taxdump archive extract it to a temporary directory, no longer to `taxdump_extracted/` in the
+  current directory.
+- `--opal_filter` must be below 100, since OPAL cannot evaluate empty profiles.
+- Script versions raised: `comparative_analysis.py` 2.2.0, `summarise_benchmark.py` 1.2.0, `taxpasta_to_bioboxes.py` 2.2.0,
+  `validate_bioboxes.py` 2.1.0, `taxbencher_taxonomy.py` 1.1.0.
+- Documentation corrected: accepted raw files, taxprofiler tables, example samplesheets, container and platform notes.
+  `docs/local_testing.md` was merged into `docs/development/testing.md`; reports before October 2026 are marked as superseded.
+  `tests/python/test_docs.py` checks examples, links and parameters.
+- The mOTUs test file has the three comment lines of real mOTUs output; taxpasta had skipped two of its three taxa.
+- The samplesheet `classifier` value may only contain letters, digits, `.`, `_` and `-`. For raw profiler
+  output, the name is matched to a taxpasta profiler without regard to case, and names starting with
+  `metaphlan` (e.g. `MetaPhlAn4`) are run as `metaphlan`.
+- Without `--taxdump`, the current NCBI taxdump is downloaded once per run by `PREPARE_TAXDUMP`, instead of once
+  per conversion, and only if an NCBI profile lacks the `id_lineage` or `rank_lineage` column. The recorded
+  taxonomy version is now the md5 of `nodes.dmp`, for archives and downloads alike.
+- When a taxdump is available, `taxpasta_to_bioboxes.py` also uses it for NCBI profiles with lineage columns, so
+  that merged IDs are translated as in the other profiles. The lineage columns are used for IDs absent from the
+  taxdump, with a warning. GTDB profiles and runs without a taxdump are unchanged.
+- `sample_id`, `label`, `classifier` and `variant` values may not start with `-`, which a task script could read as
+  a command line option.
+- `bin/regenerate_test_fixtures.sh` stops before changing any fixture when `opal.py` is not available.
+- The comparison report and the documentation state that the per-taxon table does not depend on the `--opal_*`
+  settings.
+- The pipeline stops if more than `--max_unresolved_pct` percent (new parameter, default 50) of a profile is on taxonomy
+  IDs that are not in the taxonomy. Previously this gave only a log message.
+- CI: `confirm-pass` fails when the search for tests fails, instead of passing without tests, and is also reported for
+  documentation-only changes; conda is tested on pull requests to `dev`; the unit tests of `comparative_analysis.py`
+  are no longer skipped; a test job fails when a dependency is missing; changes of scripts, configuration, schemas and
+  test data run all tests; the test and lint workflows have a read-only token. The outdated
+  copies of two bot workflows (fix linting, comment on a pull request) were removed.
+- `fix_gold_standard.py` writes a blank line between the sample blocks of a multi-sample file, no longer after the last.
+
+### Fixed
+
+- A failing `taxpasta`, `taxpasta_to_bioboxes.py`, `opal.py` or `validate_bioboxes.py` was reported with exit
+  status 1, so that an out-of-memory kill (137) was not retried with more memory. The tasks now exit with the
+  status of the tool.
+- `OPAL_PER_SAMPLE` now explains the OPAL 1.0.13 error `"['F1 score'] not in index"`: no profile has a true
+  positive at any rank. The unused `meta.filter`, `meta.normalize` and `meta.rank` were removed; OPAL options are
+  set with `--opal_*` parameters or `ext.args`.
+- The classifier ranking compared means over different samples, so that a classifier evaluated only on an easy
+  sample could rank above a better one. It is now computed on the samples in which every classifier has results,
+  and `benchmark_ranking.tsv` has the new columns `n_samples_ranked` and `comparable`.
+- A `classifier` value containing shell syntax was executed by the task scripts; it is now rejected.
+- Raw input with an unsupported profiler name or with `taxonomy_db: GTDB` is rejected by the workflow instead of
+  failing in, or after, a task.
+- Viral abundance was missing at the superkingdom rank with current NCBI taxdumps, which rank Viruses as
+  `acellular root`; this rank is now mapped to `superkingdom`. The rank rules of `taxpasta_to_bioboxes.py` and
+  `fix_gold_standard.py` are defined once, in `bin/taxbencher_taxonomy.py`.
+- Merged taxonomy IDs were translated in predictions but accepted unchanged in the gold standard, so correct
+  predictions scored zero. `VALIDATE_GOLD_STANDARD` now checks the gold standard against the taxdump used for the
+  predictions (`validate_bioboxes.py --taxdump`): merged IDs are an error that names the current ID and a repair
+  command, unknown IDs are a warning.
+- Gold standards in the layout distributed with CAMI were rejected. `validate_bioboxes.py` now accepts strain
+  identifiers of the form `N.M` (only at strain rank), rows that lack a column not read by OPAL (e.g.
+  `_CAMI_GENOMEID`), files without `@TaxonomyID` (read as NCBI, with a warning), and a `TAXPATHSN` with a different
+  number of elements than `TAXPATH` (with a warning).
+- `comparative_analysis.py` and `fix_gold_standard.py` dropped such rows. The profile format is now read by one
+  module, `bin/cami_profile.py`. `fix_gold_standard.py` leaves strain rows with `N.M` identifiers unchanged and
+  counts them once in the higher ranks that it fills. Of several columns with the same name, all scripts now use the
+  last, as OPAL does.
+- `fix_gold_standard.py` reads a column with an unrecognised name as the abundance only if it is the only such column,
+  and otherwise stops, instead of using the last field of each row.
+- `validate_bioboxes.py` accepted some files that OPAL 1.0.13 cannot evaluate, which are now errors: an evaluated
+  sample without an abundance above zero at the ranks of `--opal_ranks` (default: superkingdom to species) or with
+  `N.M` identifiers only, a two-element `TAXPATH` with an empty first element, and whitespace or
+  lower case in required column names or whitespace around header keys, taxonomy IDs and ranks. In a multi-sample file,
+  a sample block without a `TAXPATHSN` column after a block that has one is also an error: add the column, or rewrite the
+  file with `fix_gold_standard.py`.
+- `validate_bioboxes.py` warns about rows without a superkingdom in `TAXPATH`. Gold standards with viruses made by
+  `fix_gold_standard.py --fill-higher-ranks` 1.5.0 may lack the superkingdom row of Viruses, so that correct predictions
+  count as false positives. Repair them with `--fill-higher-ranks`; without this option only `TAXPATH` is completed.
+- A gold standard file name with characters such as `(` or `;` stopped `VALIDATE_GOLD_STANDARD` or was executed as a shell
+  command. Such characters are now replaced by `_` in the name of the validation report.
+- `summarise_benchmark.py`: a classifier listed more than once in a sample without `variant` was reported by label, and
+  averaged with another classifier if the label equalled its name. It is now reported as `<classifier> (<label>)`.
+- The per-taxon table (`*_diff_taxa.tsv`) listed correct predictions as false positives at ranks for which the gold
+  standard has no entries. These ranks are now left out, as in OPAL, and named in the report and the log.
+- For cumulative (MetaPhlAn) profiles, an unresolved top-level taxon was left out of the denominator, so that a taxon of
+  40 % was reported as 100 %. Without an `id_lineage` column, the abundance of such taxa is an estimate, usually a lower bound,
+  and the log gives the possible range. Profiles in which a taxon has no listed superkingdom are now also relative to the sum
+  of their outermost taxa, instead of the sum of all values.
+- For cumulative profiles, a taxon that NCBI has merged into its own, also listed, ancestor was counted twice. It is
+  counted once if the `id_lineage` column shows the relation; otherwise a warning names both IDs.
+- `benchmark_ranking.tsv`: means that differ only by floating point rounding now tie, and a classifier without any
+  value no longer removes the tie-break among the other classifiers that lack values.
+- `bin/cami_profile.py`: rows after a stray header line in a sample without a `@@` line were read with the columns of
+  an earlier sample, and could be lost in `fix_gold_standard.py`.
+- Gzipped taxpasta tables (`.tsv.gz`, `.txt.gz`) were treated as raw profiler output, and remote `.txt` and `.tsv`
+  files as taxpasta output without reading the header. The header is now read in all cases; if this fails, a
+  warning is shown and the extension decides. Remote profiles with lineage columns no longer lead to a taxdump download.
+- The workflow and `taxpasta_to_bioboxes.py` compare column names in the same way: without regard to case,
+  surrounding blanks, quotes and a byte order mark.
+- `taxpasta_to_bioboxes.py`: a tab at the end of the rows no longer shifts the columns. A row with surplus values or
+  without a cell for a count column stops the conversion with the line number, counts that are not numbers give a
+  warning, and a profile without any count above zero gives an error that names the column.
 
 ## v1.5.0 - 2026-11-08
 

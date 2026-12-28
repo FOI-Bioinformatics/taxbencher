@@ -889,16 +889,16 @@ ch_input
 
 ```bash
 # Run with trace
-nextflow run main.nf -with-trace
+nextflow run . -profile test,docker --outdir results_test -with-trace
 
 # Run with report
-nextflow run main.nf -with-report
+nextflow run . -profile test,docker --outdir results_test -with-report
 
 # Run with timeline
-nextflow run main.nf -with-timeline
+nextflow run . -profile test,docker --outdir results_test -with-timeline
 
 # Enable debug logging
-nextflow run main.nf -log .nextflow.log -debug
+nextflow -log debug.log -trace nextflow run . -profile test,docker --outdir results_test
 ```
 
 ## Common Pitfalls and Solutions

@@ -18,11 +18,11 @@ This document describes the technical architecture of the taxbencher pipeline, i
 ```
 Input: Raw profiler outputs OR taxpasta TSV files + gold standard bioboxes (+ optional --taxdump)
     ↓
-[VALIDATE_GOLD_STANDARD] - CAMI format and per-rank checks, one @SampleID block per sample
+[PREPARE_TAXDUMP] - Extract --taxdump once, or download the current NCBI taxdump if a profile needs it
+    ↓
+[VALIDATE_GOLD_STANDARD] - CAMI format, per-rank and taxonomy ID checks, one @SampleID block per sample
     ↓
 [TAXPASTA_STANDARDISE] - Standardise raw profiler outputs (automatic, header/extension based)
-    ↓
-[PREPARE_TAXDUMP] - Extract the pinned NCBI taxdump once from --taxdump
     ↓
 [TAXPASTA_TO_BIOBOXES] - Convert to CAMI format (per-rank clade abundances, direct/clade count modes)
     ↓
@@ -58,8 +58,10 @@ Channel
 
 ```groovy
 ch_input
-    .branch { meta, file ->
-        standardised: file.name.endsWith('.tsv') || file.name.endsWith('.txt')
+    // .tsv/.txt (also .gz) with taxonomy_id and count, or the column in meta.count_column
+    .map { meta, file -> [meta, file, inspectProfile(meta, file, readColumns(file))] }
+    .branch { meta, file, profile ->
+        standardised: profile.standardised
             return [meta, file]
         needs_standardisation: true
             return [meta, file]
@@ -69,7 +71,7 @@ ch_input
 
 This automatic branching enables the pipeline to accept both:
 
-- **Pre-standardized**: `.tsv`, `.txt` files (taxpasta output)
+- **Pre-standardized**: `.tsv`, `.txt` files with a taxpasta header, also gzipped, for one or several samples
 - **Raw profiler output**: `.kreport`, `.profile`, `.out`, etc.
 
 #### Stage 2: Standardization (Conditional)
@@ -78,7 +80,7 @@ This automatic branching enables the pipeline to accept both:
 
 **Input**: Raw profiler output (e.g., `.kreport`, `.profile`)
 **Output**: Standardized taxpasta TSV format
-**When**: Automatically triggered for non-.tsv/.txt files
+**When**: Automatically triggered for files that are not taxpasta tables
 
 Supported profilers:
 
@@ -96,8 +98,8 @@ Supported profilers:
 **Output**: CAMI Bioboxes profiling format
 **Process**:
 
-1. Read taxpasta TSV (taxonomy_id, count columns)
-2. Look up full taxonomy lineages (taxpasta lineage columns, else the NCBI taxdump via taxopy)
+1. Read taxpasta TSV (taxonomy_id and count columns; `count_column` selects a sample in a table of several)
+2. Look up full taxonomy lineages (NCBI taxdump via taxopy; taxpasta lineage columns for GTDB or without a taxdump)
 3. Calculate percentages from counts
 4. Generate CAMI Bioboxes format with headers and lineage paths
 
@@ -310,7 +312,7 @@ taxbencher/
 │
 ├── bin/                                 # Executable scripts
 │   ├── taxpasta_to_bioboxes.py          # CAMI format conversion
-│   ├── comparative_analysis.py          # Classifier comparison (stub)
+│   ├── comparative_analysis.py          # Classifier comparison
 │   ├── validate_taxpasta.py             # Taxpasta validation
 │   ├── validate_bioboxes.py             # Bioboxes validation
 │   └── fix_gold_standard.py             # Gold standard auto-fixer
@@ -611,23 +613,7 @@ biocontainer, which already ships pandas and taxopy.
 **Trade-offs**:
 
 - **Pro**: Reproducible, flexible, no custom Dockerfiles
-- **Con**: Requires internet, slower first run, Wave dependency
-
-### Why Stub Tests?
-
-**Decision**: Use stub tests for OPAL_PER_SAMPLE and COMPARATIVE_ANALYSIS.
-
-**Rationale**:
-
-1. **OPAL limitations**: Version 1.0.13 fails with minimal test data
-2. **Test infrastructure**: Validates structure without running full OPAL
-3. **CI/CD**: Fast tests for structure validation
-
-**Trade-offs**:
-
-- **Pro**: Fast, reliable, no OPAL bugs
-- **Con**: Doesn't test actual functionality
-- **Mitigation**: Use test_realistic profile for functional validation
+- **Con**: The images are pulled from the Seqera community registry. The `wave` profile is not needed
 
 ## See Also
 

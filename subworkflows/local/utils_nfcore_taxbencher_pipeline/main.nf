@@ -95,8 +95,10 @@ workflow PIPELINE_INITIALISATION {
     // and input_file is a resolved, existing path (taxpasta TSV or raw profiler output).
     //
     def samplesheet_file = file(input, checkIfExists: true)
+    def samplesheet_rows = samplesheetToList(input, "${projectDir}/assets/schema_input.json")
+    validatePooledNames(samplesheet_rows.collect { meta, _input_path -> meta })
     ch_samplesheet = channel
-        .fromList(samplesheetToList(input, "${projectDir}/assets/schema_input.json"))
+        .fromList(samplesheet_rows)
         .map { meta, input_path ->
             def resolved = resolveInputFile(input_path.toString(), samplesheet_file)
             def meta_out = meta + [ taxonomy_db: meta.taxonomy_db ?: 'NCBI' ]
@@ -176,6 +178,52 @@ def validateInputParameters() {
     if (params.opal_filter != null && (params.opal_filter < 0 || params.opal_filter >= 100)) {
         error("--opal_filter must be a percentage in the range [0, 100), got ${params.opal_filter}")
     }
+}
+
+//
+// Name under which BENCHMARK_SUMMARY pools a profile over samples: <classifier>_<variant>, or the
+// classifier alone. An empty variant cell is [] or null.
+//
+def pooledName(Map meta) {
+    return meta.variant ? "${meta.classifier}_${meta.variant}".toString() : meta.classifier
+}
+
+//
+// Different classifier/variant combinations with the same pooled name (e.g. kraken2 + dbA and a
+// classifier kraken2_dbA) would be averaged together in the cross-sample summary.
+//
+def validatePooledNames(List metas) {
+    metas.groupBy { meta -> pooledName(meta) }.each { name, rows ->
+        def combinations = rows.collect { meta ->
+            "classifier '${meta.classifier}' " + (meta.variant ? "with variant '${meta.variant}'" : 'without variant')
+        }.unique()
+        if (combinations.size() > 1) {
+            error(
+                "Pooled name '${name}' stands for more than one classifier/variant combination in the samplesheet: " +
+                "${combinations.join(' and ')}. Rename one of the classifier or variant values."
+            )
+        }
+    }
+}
+
+//
+// Profilers that taxpasta can standardise. SUPPORTED_PROFILERS in
+// modules/local/taxpasta_standardise/main.nf must list the same names.
+//
+def taxpastaProfilers() {
+    return ['bracken', 'centrifuge', 'diamond', 'ganon', 'kaiju', 'kmcp', 'kraken2', 'krakenuniq', 'megan6', 'metaphlan', 'motus']
+}
+
+//
+// Translate a samplesheet classifier name to a taxpasta profiler name, or null if there is none.
+// Case is ignored and any name starting with 'metaphlan' (e.g. MetaPhlAn4) means metaphlan.
+//
+def taxpastaProfiler(String classifier) {
+    def name = classifier.toLowerCase()
+    if (name.startsWith('metaphlan')) {
+        return 'metaphlan'
+    }
+    return name in taxpastaProfilers() ? name : null
 }
 
 //
@@ -263,7 +311,7 @@ def toolBibliographyText() {
             "<li>Meyer, F., Bremges, A., Belmann, P., Janssen, S., McHardy, A. C., & Koslicki, D. (2019). Assessing taxonomic metagenome profilers with OPAL. Genome Biology, 20, 51. doi: 10.1186/s13059-019-1646-y</li>",
             "<li>Beber, M. E., Borry, M., Stamouli, S., & Fellows Yates, J. A. (2023). taxpasta: TAXonomic Profile Aggregation and STAndardization. Journal of Open Source Software, 8(87), 5627. doi: 10.21105/joss.05627</li>",
             "<li>Camargo, A. P. taxopy: A Python package for obtaining complete lineages and the lowest common ancestor (LCA) from a set of taxonomic identifiers. https://github.com/apcamargo/taxopy</li>",
-            "<li>Ewels, P., Magnusson, M., Lundin, S., & Käller, M. (2016). MultiQC: summarize analysis results from multiple tools and samples in a single report. Bioinformatics, 32(19), 3047–3048. doi: 10.1093/bioinformatics/btw354</li>"
+            "<li>Ewels, P., Magnusson, M., Lundin, S., & K&auml;ller, M. (2016). MultiQC: summarize analysis results from multiple tools and samples in a single report. Bioinformatics, 32(19), 3047&ndash;3048. doi: 10.1093/bioinformatics/btw354</li>"
         ].join(' ').trim()
 
     return reference_text

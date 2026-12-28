@@ -1,0 +1,227 @@
+nextflow_pipeline {
+
+    name "Test samplesheet validation"
+    script "../main.nf"
+    tag "pipeline"
+    config "../conf/test.config"
+    options "-stub"
+
+    test("rejects shell characters in classifier") {
+
+        when {
+            params {
+                outdir = "$outputDir"
+                input  = "$projectDir/assets/test_data/samplesheet_bad_classifier.csv"
+            }
+        }
+
+        then {
+            def log_text = (workflow.stdout + workflow.stderr).join('\n')
+            assertAll(
+                { assert workflow.failed },
+                { assert log_text.contains('Classifier name must be provided and may only contain') }
+            )
+        }
+    }
+
+    test("rejects a value that starts with a hyphen") {
+
+        when {
+            params {
+                outdir = "$outputDir"
+                input  = "$projectDir/assets/test_data/samplesheet_bad_leading_dash.csv"
+            }
+        }
+
+        then {
+            def log_text = (workflow.stdout + workflow.stderr).join('\n')
+            assertAll(
+                { assert workflow.failed },
+                { assert log_text.contains('Variant may only contain') }
+            )
+        }
+    }
+
+    test("rejects shell characters in count_column") {
+
+        when {
+            params {
+                outdir = "$outputDir"
+                input  = "$projectDir/assets/test_data/samplesheet_bad_count_column.csv"
+            }
+        }
+
+        then {
+            def log_text = (workflow.stdout + workflow.stderr).join('\n')
+            assertAll(
+                { assert workflow.failed },
+                { assert log_text.contains('count_column (column with the counts of this sample') }
+            )
+        }
+    }
+
+    test("rejects classifier and variant combinations with the same pooled name") {
+
+        when {
+            params {
+                outdir        = "$outputDir"
+                input         = "$projectDir/assets/test_data/samplesheet_bad_pooled_name.csv"
+                gold_standard = "$projectDir/assets/test_data/gold_standard_multisample.bioboxes"
+            }
+        }
+
+        then {
+            def log_text = (workflow.stdout + workflow.stderr).join('\n')
+            assertAll(
+                { assert workflow.failed },
+                { assert log_text.contains("Pooled name 'kraken2_dbA'") },
+                { assert log_text.contains("classifier 'kraken2' with variant 'dbA'") },
+                { assert log_text.contains("classifier 'kraken2_dbA' without variant") }
+            )
+        }
+    }
+
+    test("rejects GTDB with raw input") {
+
+        when {
+            params {
+                outdir = "$outputDir"
+                input  = "$projectDir/assets/test_data/samplesheet_bad_gtdb_raw.csv"
+            }
+        }
+
+        then {
+            def log_text = (workflow.stdout + workflow.stderr).join('\n')
+            assertAll(
+                { assert workflow.failed },
+                { assert log_text.contains('lineage columns') }
+            )
+        }
+    }
+
+    test("rejects an unsupported profiler with raw input") {
+
+        when {
+            params {
+                outdir = "$outputDir"
+                input  = "$projectDir/assets/test_data/samplesheet_bad_profiler_raw.csv"
+            }
+        }
+
+        then {
+            def log_text = (workflow.stdout + workflow.stderr).join('\n')
+            assertAll(
+                { assert workflow.failed },
+                { assert log_text.contains("test_sample_custom: classifier 'my-tool.v2' is not a taxpasta profiler") }
+            )
+        }
+    }
+
+    test("accepts profiler spellings for raw input and other names for standardised input") {
+
+        when {
+            params {
+                outdir = "$outputDir"
+                input  = "$projectDir/assets/test_data/samplesheet_classifier_spelling.csv"
+            }
+        }
+
+        then {
+            assertAll(
+                { assert workflow.success },
+                { assert workflow.trace.succeeded().count { task -> task.name.contains('TAXPASTA_STANDARDISE') } == 2 },
+                { assert snapshot(removeNextflowVersion("$outputDir/pipeline_info/taxbencher_software_mqc_versions.yml")).match() }
+            )
+        }
+    }
+
+    test("prepares no taxdump for profiles with lineage columns") {
+
+        when {
+            params {
+                outdir        = "$outputDir"
+                input         = "$projectDir/assets/test_data/samplesheet_lineage.csv"
+                gold_standard = "$projectDir/assets/test_data/gold_standard_lineage.bioboxes"
+                taxdump       = null
+            }
+        }
+
+        then {
+            def count = { name -> workflow.trace.succeeded().count { task -> task.name.contains(name) } }
+            assertAll(
+                { assert workflow.success },
+                { assert workflow.trace.tasks().count { task -> task.name.contains('PREPARE_TAXDUMP') } == 0 },
+                { assert count('VALIDATE_GOLD_STANDARD') == 1 },
+                { assert count('TAXPASTA_TO_BIOBOXES') == 4 },
+                { assert count('OPAL_PER_SAMPLE') == 2 },
+                { assert count('COMPARATIVE_ANALYSIS') == 2 },
+                { assert snapshot(removeNextflowVersion("$outputDir/pipeline_info/taxbencher_software_mqc_versions.yml")).match() }
+            )
+        }
+    }
+
+    test("prepares one taxdump for all profiles without lineage columns") {
+
+        when {
+            params {
+                outdir  = "$outputDir"
+                taxdump = null
+            }
+        }
+
+        then {
+            def count = { name -> workflow.trace.succeeded().count { task -> task.name.contains(name) } }
+            assertAll(
+                { assert workflow.success },
+                { assert count('PREPARE_TAXDUMP') == 1 },
+                { assert count('VALIDATE_GOLD_STANDARD') == 1 },
+                { assert count('TAXPASTA_TO_BIOBOXES') == 3 },
+                { assert snapshot(removeNextflowVersion("$outputDir/pipeline_info/taxbencher_software_mqc_versions.yml")).match() }
+            )
+        }
+    }
+
+    test("prepares a taxdump for a profile with id_lineage but without rank_lineage") {
+
+        when {
+            params {
+                outdir        = "$outputDir"
+                input         = "$projectDir/assets/test_data/samplesheet_lineage_no_rank.csv"
+                gold_standard = "$projectDir/assets/test_data/gold_standard_lineage.bioboxes"
+                taxdump       = null
+            }
+        }
+
+        then {
+            def count = { name -> workflow.trace.succeeded().count { task -> task.name.contains(name) } }
+            assertAll(
+                { assert workflow.success },
+                { assert count('PREPARE_TAXDUMP') == 1 },
+                { assert count('TAXPASTA_TO_BIOBOXES') == 1 },
+                { assert snapshot(removeNextflowVersion("$outputDir/pipeline_info/taxbencher_software_mqc_versions.yml")).match() }
+            )
+        }
+    }
+
+    test("prepares one taxdump for a mixture of profiles with and without lineage columns") {
+
+        when {
+            params {
+                outdir        = "$outputDir"
+                input         = "$projectDir/assets/test_data/samplesheet_lineage_mixed.csv"
+                gold_standard = "$projectDir/assets/test_data/gold_standard_lineage.bioboxes"
+                taxdump       = null
+            }
+        }
+
+        then {
+            def count = { name -> workflow.trace.succeeded().count { task -> task.name.contains(name) } }
+            assertAll(
+                { assert workflow.success },
+                { assert count('PREPARE_TAXDUMP') == 1 },
+                { assert count('TAXPASTA_TO_BIOBOXES') == 3 },
+                { assert snapshot(removeNextflowVersion("$outputDir/pipeline_info/taxbencher_software_mqc_versions.yml")).match() }
+            )
+        }
+    }
+}

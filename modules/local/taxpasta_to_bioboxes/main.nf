@@ -15,6 +15,7 @@ process TAXPASTA_TO_BIOBOXES {
 
     output:
     tuple val(meta), path("*.bioboxes"), emit: bioboxes
+    tuple val(meta), path("*_conversion_qc.tsv"), emit: qc
     tuple val("${task.process}"), val('python'), eval('python --version | sed "s/Python //"'), topic: versions, emit: versions_python
     tuple val("${task.process}"), val('pandas'), eval('python -c "import pandas; print(pandas.__version__)"'), topic: versions, emit: versions_pandas
     tuple val("${task.process}"), val('taxopy'), eval('python -c "import taxopy; print(taxopy.__version__)"'), topic: versions, emit: versions_taxopy
@@ -37,6 +38,8 @@ process TAXPASTA_TO_BIOBOXES {
     // abundance_mode column overrides the guess for other cumulative profilers.
     def is_metaphlan = (meta.classifier ?: '').toString().toLowerCase().startsWith('metaphlan')
     def abundance_mode = meta.abundance_mode ?: (is_metaphlan ? 'clade' : 'direct')
+    // column of the sample in a table with one column per sample
+    def count_arg = meta.count_column ? "--count-column ${meta.count_column}" : ''
     def taxdump_dir = taxdump instanceof List ? (taxdump ? taxdump[0] : null) : taxdump
     def taxdump_arg = taxdump_dir ? "--taxdump ${taxdump_dir}" : ''
 
@@ -55,10 +58,11 @@ process TAXPASTA_TO_BIOBOXES {
         exit 1
     fi
 
-    echo "[TAXPASTA_TO_BIOBOXES] ${meta.id}: classifier=${meta.classifier ?: 'n/a'} abundance_mode=${abundance_mode} taxonomy=${taxdump_dir ?: 'download of the current NCBI taxdump'}" >&2
+    echo "[TAXPASTA_TO_BIOBOXES] ${meta.id}: classifier=${meta.classifier ?: 'n/a'} abundance_mode=${abundance_mode} taxonomy=${taxdump_dir && taxonomy_db == 'NCBI' ? taxdump_dir : 'lineage columns (or download of the current NCBI taxdump)'}" >&2
 
-    # Run conversion with error handling
-    if ! taxpasta_to_bioboxes.py \\
+    # Run conversion and keep its exit status, so that retries work
+    status=0
+    taxpasta_to_bioboxes.py \\
         -i ${taxpasta_tsv} \\
         -o ${prefix}.bioboxes \\
         -s ${sample_id} \\
@@ -66,12 +70,16 @@ process TAXPASTA_TO_BIOBOXES {
         -d ${taxonomy_db} \\
         --abundance-mode ${abundance_mode} \\
         --version-bioboxes ${version_bioboxes} \\
+        --label ${prefix} \\
+        --qc-output ${prefix}_conversion_qc.tsv \\
+        ${count_arg} \\
         ${taxdump_arg} \\
-        ${args}; then
+        ${args} || status=\$?
+    if [ "\$status" -ne 0 ]; then
         echo "ERROR: Conversion from taxpasta to bioboxes failed for ${meta.id}" >&2
         echo "Input: ${taxpasta_tsv}" >&2
         echo "Taxonomy DB: ${taxonomy_db}" >&2
-        exit 1
+        exit \$status
     fi
 
     # Verify output was created, is not empty and contains data rows
@@ -87,5 +95,6 @@ process TAXPASTA_TO_BIOBOXES {
     def prefix = task.ext.prefix ?: "${meta.id}"
     """
     touch ${prefix}.bioboxes
+    touch ${prefix}_conversion_qc.tsv
     """
 }

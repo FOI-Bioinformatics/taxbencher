@@ -16,6 +16,8 @@ lint:
     - assets/email_template.txt
     - docs/README.md
     - .github/workflows/branch.yml
+    # has a permissions block in addition to the template
+    - .github/workflows/linting.yml
   nextflow_config:
     - manifest.name
     - manifest.homePage

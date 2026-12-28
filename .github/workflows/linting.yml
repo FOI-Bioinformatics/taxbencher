@@ -7,6 +7,10 @@ on:
   release:
     types: [published]
 
+# Comments on the pull request are posted by pr-comment.yml, which has its own permissions
+permissions:
+  contents: read
+
 jobs:
   pre-commit:
     runs-on: ubuntu-latest

@@ -1,0 +1,270 @@
+nextflow_function {
+
+    name "Test detection of taxpasta tables"
+    script "../taxbencher.nf"
+    tag "pipeline"
+
+    test("reads the columns of a table with byte order mark, quotes and blanks") {
+
+        function "readColumns"
+
+        when {
+            function {
+                """
+                def table = file("$outputDir/table.TXT")
+                table.parent.mkdirs()
+                table.setText('\\uFEFF"Taxonomy_ID"\\t s1 \\t" S2"\\r\\n562\\t1\\t2\\r\\n', 'UTF-8')
+                input[0] = table
+                """
+            }
+        }
+
+        then {
+            assert function.success
+            assert function.result == ['Taxonomy_ID', 's1', 'S2']
+        }
+    }
+
+    test("reads the columns of a gzipped table") {
+
+        function "readColumns"
+
+        when {
+            function {
+                """
+                input[0] = file("$projectDir/assets/test_data/taxpasta/multisample_kraken2.tsv.gz", checkIfExists: true)
+                """
+            }
+        }
+
+        then {
+            assert function.success
+            assert function.result == ['taxonomy_id'] + ['sA', 'sB', 'sC'].collect { sample -> "${sample}_run1_db1.kraken2.kraken2.report".toString() }
+        }
+    }
+
+    test("warns if the header of a remote file cannot be read") {
+
+        function "readColumns"
+
+        when {
+            function {
+                """
+                // no service on this port of the local host, so the test does not depend on the network
+                input[0] = file('http://127.0.0.1:1/profile.txt')
+                """
+            }
+        }
+
+        then {
+            assert function.success
+            assert function.result == []
+            // the log file, since Nextflow does not always print warnings to stdout
+            assert path("$outputDir/../meta/nextflow.log").text.contains('Could not read the header of http://127.0.0.1:1/profile.txt')
+        }
+    }
+
+    test("warns if a file with the extension .gz is not gzipped") {
+
+        function "readColumns"
+
+        when {
+            function {
+                """
+                def table = file("$outputDir/table.tsv.gz")
+                table.parent.mkdirs()
+                table.text = 'taxonomy_id\\tcount'
+                input[0] = table
+                """
+            }
+        }
+
+        then {
+            assert function.success
+            assert function.result == []
+            assert path("$outputDir/../meta/nextflow.log").text.contains('Could not read the header of')
+        }
+    }
+
+    test("a file whose header was not read is judged by its extension and needs a taxdump") {
+
+        function "inspectProfile"
+
+        when {
+            function {
+                """
+                input[0] = [label: 'x', count_column: 's1']
+                input[1] = file('http://127.0.0.1:1/profile.tsv.gz')
+                input[2] = []
+                """
+            }
+        }
+
+        then {
+            assert function.success
+            assert function.result == [standardised: true, lineage: false]
+        }
+    }
+
+    test("accepts the named column and finds the lineage columns") {
+
+        function "inspectProfile"
+
+        when {
+            function {
+                """
+                input[0] = [label: 'x', count_column: 's2']
+                input[1] = file('table.tsv.gz')
+                input[2] = ['Taxonomy_ID', 'ID_lineage', 'rank_lineage', 's1', 'S2']
+                """
+            }
+        }
+
+        then {
+            assert function.success
+            assert function.result == [standardised: true, lineage: true]
+        }
+    }
+
+    test("treats Bracken output as raw, although it has a taxonomy_id column") {
+
+        function "inspectProfile"
+
+        when {
+            function {
+                """
+                input[0] = [label: 'x', count_column: []]
+                input[1] = file('bracken.tsv')
+                input[2] = ['name', 'taxonomy_id', 'taxonomy_lvl', 'kraken_assigned_reads', 'added_reads', 'new_est_reads', 'fraction_total_reads']
+                """
+            }
+        }
+
+        then {
+            assert function.success
+            assert function.result == [standardised: false, lineage: false]
+        }
+    }
+
+    test("asks for count_column if a table has no count column") {
+
+        function "inspectProfile"
+
+        when {
+            function {
+                """
+                input[0] = [label: 'x', count_column: []]
+                input[1] = file('table.tsv')
+                input[2] = ['taxonomy_id', 'name', 's1', 'S2']
+                """
+            }
+        }
+
+        then {
+            assert function.failed
+            def log_text = (function.stdout + function.stderr).join('\n')
+            assert log_text.contains("table.tsv has no count column 'count' (count columns: s1, S2)")
+            assert log_text.contains('name the column of this sample in the samplesheet column count_column')
+        }
+    }
+
+    test("rejects a count_column that is not in the table") {
+
+        function "inspectProfile"
+
+        when {
+            function {
+                """
+                input[0] = [label: 'x', count_column: 's3']
+                input[1] = file('table.tsv')
+                input[2] = ['taxonomy_id', 'count', 's1']
+                """
+            }
+        }
+
+        then {
+            assert function.failed
+            assert (function.stdout + function.stderr).join('\n').contains("table.tsv has no count column 's3' (count columns: count, s1)")
+        }
+    }
+
+    test("rejects a table with two matching count columns") {
+
+        function "inspectProfile"
+
+        when {
+            function {
+                """
+                input[0] = [label: 'x', count_column: 's1']
+                input[1] = file('table.tsv')
+                input[2] = ['taxonomy_id', 'S1', 's1', 's1']
+                """
+            }
+        }
+
+        then {
+            assert function.failed
+            assert (function.stdout + function.stderr).join('\n').contains("table.tsv has more than one column 's1'")
+        }
+    }
+
+    test("rejects a table with two matching lineage columns") {
+
+        function "inspectProfile"
+
+        when {
+            function {
+                """
+                input[0] = [label: 'x', count_column: []]
+                input[1] = file('table.tsv')
+                input[2] = ['taxonomy_id', 'count', 'ID_lineage', 'Id_lineage']
+                """
+            }
+        }
+
+        then {
+            assert function.failed
+            assert (function.stdout + function.stderr).join('\n').contains("table.tsv has more than one column 'id_lineage'")
+        }
+    }
+
+    test("prefers the exact name of the count column") {
+
+        function "inspectProfile"
+
+        when {
+            function {
+                """
+                input[0] = [label: 'x', count_column: 's1']
+                input[1] = file('table.tsv')
+                input[2] = ['taxonomy_id', 'S1', 's1', 'x', 'x']
+                """
+            }
+        }
+
+        then {
+            assert function.success
+            assert function.result == [standardised: true, lineage: false]
+        }
+    }
+
+    test("rejects count_column for raw profiler output") {
+
+        function "inspectProfile"
+
+        when {
+            function {
+                """
+                input[0] = [label: 'x', count_column: 's1']
+                input[1] = file('sample.kreport')
+                input[2] = []
+                """
+            }
+        }
+
+        then {
+            assert function.failed
+            assert (function.stdout + function.stderr).join('\n').contains("count_column 's1' is set for sample.kreport, which is not a taxpasta table")
+        }
+    }
+}

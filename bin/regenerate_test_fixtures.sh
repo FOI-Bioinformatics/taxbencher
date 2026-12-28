@@ -14,6 +14,9 @@ WORK=$(mktemp -d)
 trap 'rm -rf "$WORK"' EXIT
 export DISABLE_PANDERA_IMPORT_WARNING=True
 
+# checked first: the OPAL steps below delete and rebuild tracked fixtures
+command -v opal.py > /dev/null || { echo "ERROR: opal.py not found on PATH; no fixture was changed" >&2; exit 1; }
+
 echo "== extracting $TAXDUMP"
 python3 "$BIN/taxbencher_taxonomy.py" extract "$TAXDUMP" "$WORK/taxdump" > /dev/null
 DB="$WORK/taxdump"
@@ -22,7 +25,40 @@ echo "== gold standards"
 python3 "$BIN/fix_gold_standard.py" -i "$TD/truth/truth_test_sample.tsv"     -o "$TD/gold_standard.bioboxes"           --taxdump "$DB" --fill-higher-ranks
 python3 "$BIN/fix_gold_standard.py" -i "$TD/truth/truth_test_sample_raw.tsv" -o "$TD/gold_standard_raw.bioboxes"       --taxdump "$DB" --fill-higher-ranks
 python3 "$BIN/fix_gold_standard.py" -i "$TD/truth/truth_test1.tsv"           -o "$TD/gold_standard_realistic.bioboxes" --taxdump "$DB" --fill-higher-ranks
+python3 "$BIN/fix_gold_standard.py" -i "$TD/truth/truth_lineage.tsv"         -o "$TD/gold_standard_lineage.bioboxes"   --taxdump "$DB" --fill-higher-ranks
+# two samples (sA, sB), each with the composition of the realistic truth
+for sample in sA sB; do sed "s/^@SampleID:.*/@SampleID:$sample/" "$TD/truth/truth_test1.tsv"; echo; done > "$WORK/truth_multisample.tsv"
+python3 "$BIN/fix_gold_standard.py" -i "$WORK/truth_multisample.tsv"        -o "$TD/gold_standard_multisample.bioboxes" --taxdump "$DB" --fill-higher-ranks
 for f in "$TD"/gold_standard*.bioboxes; do python3 "$BIN/validate_bioboxes.py" --strict --quiet "$f" > /dev/null; done
+
+echo "== table with one column per sample"
+python3 - "$TD/taxpasta" << 'EOF'
+import csv
+import gzip
+import sys
+from pathlib import Path
+
+directory = Path(sys.argv[1])
+
+
+def counts(name):
+    with open(directory / name, newline="") as handle:
+        return {row["taxonomy_id"]: row["count"] for row in csv.DictReader(handle, delimiter="\t")}
+
+
+# column names as written by nf-core/taxprofiler; 999999 is not in the taxonomy and occurs only in sC
+samples = {"sA": counts("realistic_kraken2.tsv"), "sB": counts("realistic_centrifuge.tsv")}
+rows = [["taxonomy_id"] + [f"{sample}_run1_db1.kraken2.kraken2.report" for sample in ("sA", "sB", "sC")]]
+rows += [[taxid, samples["sA"][taxid], samples["sB"][taxid], "0"] for taxid in samples["sA"]]
+rows.append(["999999", "0", "", "500000"])
+text = "".join("\t".join(row) + "\n" for row in rows).encode()
+
+(directory / "multisample_kraken2.tsv").write_bytes(text)
+zipped = directory / "multisample_kraken2.tsv.gz"
+# no time stamp; kept if the content is unchanged, because zlib versions may compress differently
+if not zipped.exists() or gzip.decompress(zipped.read_bytes()) != text:
+    zipped.write_bytes(gzip.compress(text, mtime=0))
+EOF
 
 echo "== OPAL_PER_SAMPLE test data"
 OPAL_TD="$ROOT/modules/local/opal_per_sample/testdata"

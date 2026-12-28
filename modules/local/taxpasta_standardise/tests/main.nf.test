@@ -274,6 +274,25 @@ nextflow_process {
 
     }
 
+    test("taxpasta standardise - profiler from meta") {
+
+        when {
+            process {
+                """
+                input[0] = [
+                    [ id: 'test_metaphlan4', classifier: 'MetaPhlAn4', profiler: 'metaphlan', taxonomy_db: 'NCBI' ],
+                    file('${moduleDir}/testdata/test_metaphlan_fixed.profile', checkIfExists: true)
+                ]
+                """
+            }
+        }
+
+        then {
+            assert process.success
+        }
+
+    }
+
     // Negative tests - error handling
 
     test("taxpasta standardise - empty file should fail") {
@@ -290,7 +309,10 @@ nextflow_process {
         }
 
         then {
-            assert process.failed
+            assertAll(
+                { assert process.failed },
+                { assert TaskOutput.commandError(process.stdout, process.stderr).contains('No columns to parse from file') }
+            )
         }
 
     }
@@ -309,7 +331,10 @@ nextflow_process {
         }
 
         then {
-            assert process.failed
+            assertAll(
+                { assert process.failed },
+                { assert TaskOutput.commandError(process.stdout, process.stderr).contains('Unexpected kraken2 report format') }
+            )
         }
 
     }
@@ -328,7 +353,33 @@ nextflow_process {
         }
 
         then {
-            assert process.failed
+            assertAll(
+                { assert process.failed },
+                { assert TaskOutput.commandError(process.stdout, process.stderr).contains('Classifier \'invalid_classifier\' is not supported by taxpasta') }
+            )
+        }
+
+    }
+
+    test("taxpasta standardise - exit status of the tool is kept") {
+
+        config "./unknown_option.config"
+
+        when {
+            process {
+                """
+                input[0] = [
+                    [ id: 'test_status', classifier: 'kraken2', taxonomy_db: 'NCBI' ],
+                    file('${moduleDir}/testdata/test_kraken2.kreport', checkIfExists: true)
+                ]
+                """
+            }
+        }
+
+        then {
+            // the tool exits with 2 for an unknown option
+            // (process.exitStatus is the status of the run, not of the task)
+            assert (process.stdout + process.stderr).join('\n').contains('terminated with an error exit status (2)')
         }
 
     }

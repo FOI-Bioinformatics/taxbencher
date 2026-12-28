@@ -31,10 +31,10 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ```bash
 # Test the pipeline
-nextflow run . -profile test,docker
+nextflow run . -profile test,docker --outdir results_test
 
 # Test with raw profiler outputs
-nextflow run . -profile test_raw,docker
+nextflow run . -profile test_raw,docker --outdir results_test
 
 # Run with real data
 nextflow run . \
@@ -74,10 +74,8 @@ nextflow run . \
 
 ### Reports
 
-- **[Audit Report 2026-10](docs/reports/audit-2026-10.md)** - Latest code & functionality audit
-- **[Code Quality Report](docs/reports/code-quality.md)** - Earlier quality assessment
-- **[Test Coverage Report](docs/reports/test-coverage.md)** - Detailed test analysis
-- **[Validation Report](docs/reports/validation.md)** - Validation infrastructure
+- **[Audit Report 2026-12](docs/reports/audit-2026-12.md)** - Latest audit, with the status of its findings
+- **[All reports](docs/reports/README.md)** - October 2026 audit and older, superseded reports
 
 ## Architecture Overview
 
@@ -85,7 +83,7 @@ nextflow run . \
 
 ```
 VALIDATE_GOLD_STANDARD ─┐
-Input → TAXPASTA_STANDARDISE* → TAXPASTA_TO_BIOBOXES (+ PREPARE_TAXDUMP from --taxdump) →
+Input → TAXPASTA_STANDARDISE* → TAXPASTA_TO_BIOBOXES (+ PREPARE_TAXDUMP, shared with the gold standard check) →
 Group by sample_id → OPAL_PER_SAMPLE → COMPARATIVE_ANALYSIS → BENCHMARK_SUMMARY → MULTIQC
 ```
 
@@ -101,7 +99,8 @@ Group by sample_id → OPAL_PER_SAMPLE → COMPARATIVE_ANALYSIS → BENCHMARK_SU
 
 **Automatic Format Detection**: Files are routed by extension and header:
 
-- `.tsv`/`.txt` with a `taxonomy_id`/`count` header → taxpasta output, use directly
+- `.tsv`/`.txt` (also `.gz`) with `taxonomy_id` and `count`, or the column named in the samplesheet `count_column`
+  (tables with one column per sample) → taxpasta output, use directly
 - everything else (`.kreport`, `.profile`, `.out`, raw DIAMOND/MEGAN `.txt`, ...) → standardize with taxpasta
 
 **CAMI semantics**: converted profiles have clade-cumulative abundances per rank (each rank sums to <= 100 %),
@@ -110,7 +109,9 @@ values are cumulative already (`--abundance-mode clade`, chosen from the classif
 follow the same per-rank convention and their `@SampleID` must equal the samplesheet `sample_id` (checked at start).
 
 **Taxonomy**: `--taxdump taxdump.tar.gz` is extracted once (`PREPARE_TAXDUMP`) and read with taxopy by all
-conversions (`bin/taxbencher_taxonomy.py`; merged taxids are translated to their current ID). Tests use the
+conversions (`bin/taxbencher_taxonomy.py`; merged taxids are translated to their current ID). The gold standard is
+checked against the same taxdump (merged taxids are errors, unknown ones warnings). Without `--taxdump` the current
+taxdump is downloaded once if any NCBI profile lacks `id_lineage`/`rank_lineage` columns. Tests use the
 reduced archive in `assets/test_data/taxonomy/` (offline, deterministic).
 
 ### Directory Structure
@@ -132,18 +133,18 @@ See [docs/development/architecture.md](docs/development/architecture.md) for det
 ### TAXPASTA_STANDARDISE
 
 **Purpose**: Converts raw profiler outputs to taxpasta TSV format
-**When**: Automatically for non-.tsv/.txt inputs
-**Supports**: Kraken2, MetaPhlAn, Centrifuge, Kaiju, Bracken, ganon, KMCP, mOTUs, DIAMOND, MALT
+**When**: Automatically for inputs that are not taxpasta tables
+**Supports**: Kraken2, KrakenUniq, MetaPhlAn, Centrifuge, Kaiju, Bracken, ganon, KMCP, mOTUs, DIAMOND, MEGAN6/MALT (one kind of file each, see docs/raw-inputs.md)
 
 ### PREPARE_TAXDUMP
 
-**Purpose**: Extracts `nodes.dmp`, `names.dmp` and `merged.dmp` once from `--taxdump` (tar.gz or zip)
-**Output**: `taxdump/` directory passed to every TAXPASTA_TO_BIOBOXES task
+**Purpose**: Extracts `nodes.dmp`, `names.dmp` and `merged.dmp` once from `--taxdump` (tar.gz or zip), or downloads them
+**Output**: `taxdump/` directory passed to VALIDATE_GOLD_STANDARD and every TAXPASTA_TO_BIOBOXES task
 
 ### TAXPASTA_TO_BIOBOXES
 
 **Purpose**: Converts taxpasta TSV to CAMI Bioboxes format (per-rank clade abundances)
-**Uses**: Python + taxopy (or taxpasta lineage columns) for taxonomy lookups; `--abundance-mode direct|clade`
+**Uses**: Python + taxopy for taxonomy lookups (taxpasta lineage columns for GTDB, without a taxdump, or for IDs absent from it); `--abundance-mode direct|clade`
 **Container**: taxpasta biocontainer (pandas + taxopy), shared with TAXPASTA_STANDARDISE and PREPARE_TAXDUMP
 **Fails** instead of writing empty profiles (unknown taxids, inconsistent abundance mode)
 
@@ -197,59 +198,63 @@ See [docs/development/development-guide.md](docs/development/development-guide.m
 
 ### Test Profiles
 
-- `test` - Minimal dataset (may trigger OPAL bugs)
+- `test` - Minimal dataset (one sample, 12 taxa)
 - `test_raw` - Raw profiler outputs
 - `test_realistic` - Larger dataset (recommended for validation)
+- `test_multisample` - Two samples, pooled per classifier variant
 
 ### Running Tests
 
 ```bash
 # Module tests
-nf-test test modules/local/MODULE_NAME/tests/
+nf-test test modules/local/MODULE_NAME/tests/ --profile +docker
 
 # Full pipeline
-nextflow run . -profile test_realistic,docker
+nextflow run . -profile test_realistic,docker --outdir results_test
 
 # Update snapshots
-nf-test test --update-snapshot
+nf-test test PATH --profile +docker --update-snapshot
 ```
 
-See [docs/development/testing.md](docs/development/testing.md) and [docs/reports/test-coverage.md](docs/reports/test-coverage.md) for details.
+See [docs/development/testing.md](docs/development/testing.md) for details.
 
 ## Validation Infrastructure
 
 ### Pre-Flight Validation
 
 ```bash
-# Validate taxpasta files
-python3 bin/validate_taxpasta.py input.tsv
+# Validate raw profiler output
+python3 bin/validate_profiler_format.py kraken2 sample.kreport
+
+# Validate taxpasta files (--count-column for tables with one column per sample)
+python3 bin/validate_taxpasta.py --strict input.tsv
 
 # Validate gold standard (CRITICAL)
-python3 bin/validate_bioboxes.py gold_standard.bioboxes
+python3 bin/validate_bioboxes.py --strict gold_standard.bioboxes
 
-# Auto-fix gold standard if needed
+# Fix gold standard if needed (--fill-higher-ranks for species-only truth, --renormalise to rescale ranks)
 python3 bin/fix_gold_standard.py \
   -i gold_standard.bioboxes \
   -o gold_standard_fixed.bioboxes \
-  -s sample_id
+  -s sample_id --taxdump taxdump.tar.gz
 ```
 
-See [docs/reports/validation.md](docs/reports/validation.md) for complete validation workflow.
+See [helper scripts](docs/usage.md#helper-scripts) and [docs/raw-inputs.md](docs/raw-inputs.md#checking-files-before-a-run).
 
 ## Code Quality
 
-**Latest Assessment** (2026-10-28, see [docs/reports/audit-2026-10.md](docs/reports/audit-2026-10.md)):
-the audit found that the evaluation path produced invalid CAMI profiles (abundances normalised across ranks,
-no clade accumulation) and that the pipeline tests passed while OPAL never ran. Both are fixed; all three
-test profiles now run end-to-end (conda) and module tests use pinned, offline taxonomy data.
+**Latest Assessment** (December 2026, see [docs/reports/audit-2026-12.md](docs/reports/audit-2026-12.md)):
+the audit found cases that could change conclusions without an error (outdated taxonomy IDs in the gold standard,
+viruses with current NCBI taxdumps, ranking over different samples, several databases of one classifier) and shell
+commands in samplesheet values. These are fixed in 1.6.0dev; the report lists what remains open.
 
 **Innovative Patterns**:
 
 1. **Tuple-Embedded Channels** - Solves Nextflow cardinality matching for per-sample evaluation
-2. **Automatic Format Detection** - Branch-based routing by file extension
+2. **Automatic Format Detection** - Branch-based routing by file extension and header
 3. **Per-Sample Grouping** - groupTuple() for fair classifier comparison
 
-See [docs/reports/code-quality.md](docs/reports/code-quality.md) for full analysis and [docs/development/code-quality.md](docs/development/code-quality.md) for best practices.
+See [docs/development/code-quality.md](docs/development/code-quality.md) for best practices.
 
 ## Known Limitations
 
@@ -258,10 +263,10 @@ See [docs/reports/code-quality.md](docs/reports/code-quality.md) for full analys
      old converter; with valid profiles the `test` profile (12 taxa) runs through OPAL. Very small or
      single-rank profiles may still trip OPAL's plotting code.
 
-2. **Wave Container Dependencies**
-   - Issue: Some modules use Seqera Wave for dynamic container building
-   - Workaround: Use `-profile conda` if Wave unavailable
-   - Status: Working, well-documented
+2. **ARM64 hosts**
+   - The containers are built for x86_64 and run under emulation, where MultiQC writes no static plots, so
+     `tests/default.nf.test` does not match its snapshots. `-profile conda` runs natively.
+   - Some images are stored at community.wave.seqera.io; the `wave` profile is not needed.
 
 3. **COMPARATIVE_ANALYSIS**
    - Descriptive comparison only (no significance testing: one profile per classifier)
@@ -273,14 +278,15 @@ See [docs/development/code-quality.md#known-limitations](docs/development/code-q
 
 ### Upstream: nf-core/taxprofiler
 
-taxbencher accepts taxpasta files from taxprofiler:
+taxbencher accepts taxpasta files from taxprofiler (one table per profiler and database; with several samples, name the
+column of each sample in `count_column`, see [docs/raw-inputs.md](docs/raw-inputs.md#output-of-nf-coretaxprofiler)):
 
 ```bash
 # Run taxprofiler with taxpasta output
-nextflow run nf-core/taxprofiler --run_taxpasta ...
+nextflow run nf-core/taxprofiler --run_profile_standardisation ...
 
 # Use outputs in taxbencher
-nextflow run taxbencher --input from_taxprofiler.csv ...
+nextflow run . --input from_taxprofiler.csv --gold_standard gold_standard.bioboxes --outdir results -profile docker
 ```
 
 ### Test Data
@@ -314,14 +320,14 @@ nextflow run taxbencher --input from_taxprofiler.csv ...
 nf-core pipelines lint
 
 # Run tests
-nf-test test
+nf-test test --profile +docker
 
 # Test with realistic data
-nextflow run . -profile test_realistic,docker
+nextflow run . -profile test_realistic,docker --outdir results_test
 
 # Validate inputs
 python3 bin/validate_bioboxes.py --strict gold_standard.bioboxes
-python3 bin/validate_taxpasta.py profile.tsv
+python3 bin/validate_taxpasta.py --strict profile.tsv
 
 # Regenerate derived test fixtures (gold standards, module testdata)
 bin/regenerate_test_fixtures.sh

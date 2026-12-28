@@ -1,0 +1,2 @@
+sample_id,label,classifier,taxpasta_file,taxonomy_db
+test_sample,test_sample_custom,my-tool.v2,assets/test_data/profiler_outputs/sample1_kraken2.kreport,NCBI
