@@ -13,9 +13,9 @@ tools:
         Pipeline script (bin/taxpasta_to_bioboxes.py) producing proper CAMI profiles: abundances are
         cumulative per clade and sum to <= 100 % within every rank, TAXPATH holds one taxonomy ID per rank of
         @Ranks. Direct read counts (Kraken2, Centrifuge, Kaiju, ...) are summed over descendants; MetaPhlAn
-        clade abundances are used as they are (mode chosen from meta.classifier). Lineages come from taxpasta
-        lineage columns when present, otherwise from the NCBI taxdump prepared by PREPARE_TAXDUMP (via taxopy;
-        merged taxonomy IDs are translated to their current ID). Runs in the taxpasta biocontainer.
+        clade abundances are used as they are (mode chosen from meta.classifier). Lineages come from the
+        NCBI taxdump prepared by PREPARE_TAXDUMP (via taxopy; merged taxonomy IDs are translated to their current
+        ID), or from taxpasta lineage columns for GTDB, without a taxdump and for IDs absent from it. Runs in the taxpasta biocontainer.
       homepage: https://github.com/FOI-Bioinformatics/taxbencher
       documentation: https://github.com/FOI-Bioinformatics/taxbencher/blob/main/docs/raw-inputs.md
       licence: ["MIT"]
@@ -38,18 +38,19 @@ input:
           - classifier: profiler name; names starting with 'metaphlan' select the clade abundance mode (optional)
           - abundance_mode: 'direct' or 'clade', overrides the classifier based default (optional)
           - taxonomy_db: NCBI or GTDB (optional, default NCBI)
+          - count_column: column with the counts, for a table with one column per sample (optional, default count)
           - ranks: pipe-separated ranks (optional, default superkingdom|phylum|class|order|family|genus|species|strain)
     - taxpasta_tsv:
         type: file
-        description: Taxpasta standardised TSV file with taxonomy_id and count columns (optionally lineage columns)
-        pattern: "*.{tsv,txt}"
+        description: Taxpasta standardised TSV file, may be gzipped, with taxonomy_id and count columns (optionally lineage columns)
+        pattern: "*.{tsv,txt,tsv.gz,txt.gz}"
         ontologies:
           - edam: http://edamontology.org/format_3475 # TSV
   - taxdump:
       type: directory
       description: |
         Optional NCBI taxdump directory (nodes.dmp, names.dmp, merged.dmp) prepared by PREPARE_TAXDUMP
-        from a pinned taxdump archive. Pass [] when the input carries taxpasta lineage columns (without
+        from a taxdump archive or a download. Pass [] to use the taxpasta lineage columns of the input (without
         either, the current NCBI taxdump is downloaded at run time).
       pattern: "taxdump"
 output:
@@ -64,11 +65,34 @@ output:
             - classifier: profiler name; names starting with 'metaphlan' select the clade abundance mode (optional)
             - abundance_mode: 'direct' or 'clade', overrides the classifier based default (optional)
             - taxonomy_db: NCBI or GTDB (optional, default NCBI)
+            - count_column: column with the counts, for a table with one column per sample (optional, default count)
             - ranks: pipe-separated ranks (optional, default superkingdom|phylum|class|order|family|genus|species|strain)
       - "*.bioboxes":
           type: file
           description: CAMI profiling (Bioboxes) file with @SampleID/@Version/@Ranks headers and TAXID, RANK, TAXPATH, TAXPATHSN, PERCENTAGE columns
           pattern: "*.bioboxes"
+          ontologies:
+            - edam: http://edamontology.org/format_3475 # TSV
+  qc:
+    - - meta:
+          type: map
+          description: |
+            Groovy Map containing sample information and conversion options
+            e.g. `[ id:'sample1_kraken2', sample_id:'sample1', classifier:'kraken2', taxonomy_db:'NCBI' ]`
+            - id: profile identifier (required)
+            - sample_id: @SampleID written to the profile (optional, defaults to id)
+            - classifier: profiler name; names starting with 'metaphlan' select the clade abundance mode (optional)
+            - abundance_mode: 'direct' or 'clade', overrides the classifier based default (optional)
+            - taxonomy_db: NCBI or GTDB (optional, default NCBI)
+            - count_column: column with the counts, for a table with one column per sample (optional, default count)
+            - ranks: pipe-separated ranks (optional, default superkingdom|phylum|class|order|family|genus|species|strain)
+      - "*_conversion_qc.tsv":
+          type: file
+          description: |
+            One row with the columns label, classified, unclassified_pct, unresolved_pct and above_rank_pct. The last
+            four are percentages of the total input including unclassified: abundance placed at a reported rank, in
+            taxonomy ID 0, on taxonomy IDs without a lineage, and on taxa above the highest reported rank
+          pattern: "*_conversion_qc.tsv"
           ontologies:
             - edam: http://edamontology.org/format_3475 # TSV
   versions_python:

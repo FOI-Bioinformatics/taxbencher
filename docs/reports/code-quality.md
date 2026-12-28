@@ -1,5 +1,8 @@
 # Code Quality Evaluation Report - taxbencher
 
+> **Superseded.** This report describes the state of its date and is kept as a record. Its results and recommendations are
+> outdated; see the [December 2026 audit](audit-2026-12.md).
+
 **Date:** 2025-11-29
 **nf-core/tools version:** 3.5.1
 **Evaluation by:** Comprehensive audit with nextflow-expert skill

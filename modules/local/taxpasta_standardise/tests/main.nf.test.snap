@@ -189,7 +189,7 @@
                             "classifier": "motus",
                             "taxonomy_db": "NCBI"
                         },
-                        "test_motus.taxpasta.tsv:md5,6b61bfc50acd6208b520b4ab7dd02b7b"
+                        "test_motus.taxpasta.tsv:md5,f3e3d6c8bab97f06ad9da59c532523bb"
                     ]
                 ],
                 "1": [
@@ -206,7 +206,7 @@
                             "classifier": "motus",
                             "taxonomy_db": "NCBI"
                         },
-                        "test_motus.taxpasta.tsv:md5,6b61bfc50acd6208b520b4ab7dd02b7b"
+                        "test_motus.taxpasta.tsv:md5,f3e3d6c8bab97f06ad9da59c532523bb"
                     ]
                 ],
                 "versions_taxpasta": [

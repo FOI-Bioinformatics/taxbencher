@@ -16,6 +16,8 @@ lint:
     - assets/email_template.txt
     - docs/README.md
     - .github/workflows/branch.yml
+    # has a permissions block in addition to the template
+    - .github/workflows/linting.yml
   nextflow_config:
     - manifest.name
     - manifest.homePage
@@ -37,7 +39,7 @@ template:
   name: taxbencher
   description: Benchmark taxonomic classifiers using standardized metrics and CAMI OPAL evaluation
   author: "Andreas Sjödin"
-  version: 1.5.0
+  version: 1.6.0
   force: true
   outdir: .
   skip_features:

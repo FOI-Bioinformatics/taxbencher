@@ -1,3 +1,5 @@
+# git tag version 3.0.3 |  motus version 3.0.3 | map_tax 3.0.3 | gene database: nr3.0.3 | taxonomy: ref_mOTU_3.0.3 meta_mOTU_3.0.3
+# call: motus profile -p -c -s test.fastq -n sample1 -o test_motus.out
 #consensus_taxonomy	NCBI_tax_id	sample1
 Escherichia coli [ref_mOTU_v3_00095]	562	50
 Staphylococcus aureus [ref_mOTU_v3_00123]	1280	30

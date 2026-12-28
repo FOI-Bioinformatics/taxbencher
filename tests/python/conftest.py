@@ -1,6 +1,7 @@
 """Shared fixtures for the Python unit tests of the pipeline's bin/ scripts."""
 
 import importlib.util
+import shutil
 import sys
 from pathlib import Path
 
@@ -10,6 +11,29 @@ ROOT = Path(__file__).resolve().parents[2]
 BIN = ROOT / "bin"
 TEST_DATA = ROOT / "assets" / "test_data"
 TAXDUMP = TEST_DATA / "taxonomy" / "taxdump.tar.gz"
+
+ECOLI = 562
+OUTDATED_ECOLI = 99999562  # not in the reduced taxonomy; merged into 562 by merged_taxonomy
+
+
+def pytest_addoption(parser):
+    parser.addoption("--fail-on-skip", action="store_true",
+                     help="Fail if any test is skipped, e.g. because a dependency is missing (used in CI)")
+
+
+@pytest.hookimpl(trylast=True)
+def pytest_sessionfinish(session):
+    # the statistics include modules that are skipped during collection
+    skipped = session.config.pluginmanager.get_plugin("terminalreporter").stats.get("skipped", [])
+    if session.config.getoption("--fail-on-skip") and skipped and session.exitstatus in (
+            pytest.ExitCode.OK, pytest.ExitCode.NO_TESTS_COLLECTED):
+        session.exitstatus = pytest.ExitCode.TESTS_FAILED
+
+
+def pytest_terminal_summary(terminalreporter, config):
+    skipped = terminalreporter.stats.get("skipped", [])
+    if config.getoption("--fail-on-skip") and skipped:
+        terminalreporter.write_line(f"ERROR: {len(skipped)} test(s) skipped, which --fail-on-skip does not allow", red=True)
 
 
 def load_script(name: str):
@@ -41,6 +65,15 @@ def taxonomy():
 def taxonomy_dir(tmp_path_factory, taxdump, taxonomy) -> Path:
     """The reduced taxdump extracted once per session (nodes.dmp, names.dmp, merged.dmp)."""
     return taxonomy.extract_taxdump(taxdump, tmp_path_factory.mktemp("taxdump"))
+
+
+@pytest.fixture
+def merged_taxonomy(taxonomy_dir, tmp_path):
+    """Copy of the reduced taxdump whose merged.dmp maps OUTDATED_ECOLI to E. coli."""
+    directory = tmp_path / "taxdump_merged"
+    shutil.copytree(taxonomy_dir, directory)
+    (directory / "merged.dmp").write_text(f"{OUTDATED_ECOLI}\t|\t{ECOLI}\t|\n")
+    return directory
 
 
 @pytest.fixture(scope="session")

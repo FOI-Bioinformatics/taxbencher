@@ -1,0 +1,51 @@
+@SampleID:sample_a
+@Version:0.9.1
+@Ranks:superkingdom|phylum|class|order|family|genus|species|strain
+@TaxonomyID:NCBI
+@@TAXID	RANK	TAXPATH	TAXPATHSN	PERCENTAGE
+2	superkingdom	2	Bacteria	95.000000
+2157	superkingdom	2157	Archaea	5.000000
+1224	phylum	2|1224	Bacteria|Pseudomonadota	60.000000
+1239	phylum	2|1239	Bacteria|Bacillota	35.000000
+28890	phylum	2157|28890	Archaea|Methanobacteriota	5.000000
+1236	class	2|1224|1236	Bacteria|Pseudomonadota|Gammaproteobacteria	60.000000
+91061	class	2|1239|91061	Bacteria|Bacillota|Bacilli	35.000000
+183925	class	2157|28890|183925	Archaea|Methanobacteriota|Methanobacteria	5.000000
+91347	order	2|1224|1236|91347	Bacteria|Pseudomonadota|Gammaproteobacteria|Enterobacterales	60.000000
+1385	order	2|1239|91061|1385	Bacteria|Bacillota|Bacilli|Bacillales	35.000000
+2158	order	2157|28890|183925|2158	Archaea|Methanobacteriota|Methanobacteria|Methanobacteriales	5.000000
+543	family	2|1224|1236|91347|543	Bacteria|Pseudomonadota|Gammaproteobacteria|Enterobacterales|Enterobacteriaceae	60.000000
+90964	family	2|1239|91061|1385|90964	Bacteria|Bacillota|Bacilli|Bacillales|Staphylococcaceae	35.000000
+2159	family	2157|28890|183925|2158|2159	Archaea|Methanobacteriota|Methanobacteria|Methanobacteriales|Methanobacteriaceae	5.000000
+561	genus	2|1224|1236|91347|543|561	Bacteria|Pseudomonadota|Gammaproteobacteria|Enterobacterales|Enterobacteriaceae|Escherichia	60.000000
+1279	genus	2|1239|91061|1385|90964|1279	Bacteria|Bacillota|Bacilli|Bacillales|Staphylococcaceae|Staphylococcus	35.000000
+2172	genus	2157|28890|183925|2158|2159|2172	Archaea|Methanobacteriota|Methanobacteria|Methanobacteriales|Methanobacteriaceae|Methanobrevibacter	5.000000
+562	species	2|1224|1236|91347|543|561|562	Bacteria|Pseudomonadota|Gammaproteobacteria|Enterobacterales|Enterobacteriaceae|Escherichia|Escherichia coli	60.000000
+1280	species	2|1239|91061|1385|90964|1279|1280	Bacteria|Bacillota|Bacilli|Bacillales|Staphylococcaceae|Staphylococcus|Staphylococcus aureus	35.000000
+2173	species	2157|28890|183925|2158|2159|2172|2173	Archaea|Methanobacteriota|Methanobacteria|Methanobacteriales|Methanobacteriaceae|Methanobrevibacter|Methanobrevibacter smithii	5.000000
+
+@SampleID:sample_b
+@Version:0.9.1
+@Ranks:superkingdom|phylum|class|order|family|genus|species|strain
+@TaxonomyID:NCBI
+@@TAXID	RANK	TAXPATH	TAXPATHSN	PERCENTAGE
+2	superkingdom	2	Bacteria	90.000000
+2157	superkingdom	2157	Archaea	10.000000
+1224	phylum	2|1224	Bacteria|Pseudomonadota	50.000000
+1239	phylum	2|1239	Bacteria|Bacillota	40.000000
+28890	phylum	2157|28890	Archaea|Methanobacteriota	10.000000
+1236	class	2|1224|1236	Bacteria|Pseudomonadota|Gammaproteobacteria	50.000000
+91061	class	2|1239|91061	Bacteria|Bacillota|Bacilli	40.000000
+183925	class	2157|28890|183925	Archaea|Methanobacteriota|Methanobacteria	10.000000
+91347	order	2|1224|1236|91347	Bacteria|Pseudomonadota|Gammaproteobacteria|Enterobacterales	50.000000
+1385	order	2|1239|91061|1385	Bacteria|Bacillota|Bacilli|Bacillales	40.000000
+2158	order	2157|28890|183925|2158	Archaea|Methanobacteriota|Methanobacteria|Methanobacteriales	10.000000
+543	family	2|1224|1236|91347|543	Bacteria|Pseudomonadota|Gammaproteobacteria|Enterobacterales|Enterobacteriaceae	50.000000
+90964	family	2|1239|91061|1385|90964	Bacteria|Bacillota|Bacilli|Bacillales|Staphylococcaceae	40.000000
+2159	family	2157|28890|183925|2158|2159	Archaea|Methanobacteriota|Methanobacteria|Methanobacteriales|Methanobacteriaceae	10.000000
+561	genus	2|1224|1236|91347|543|561	Bacteria|Pseudomonadota|Gammaproteobacteria|Enterobacterales|Enterobacteriaceae|Escherichia	50.000000
+1279	genus	2|1239|91061|1385|90964|1279	Bacteria|Bacillota|Bacilli|Bacillales|Staphylococcaceae|Staphylococcus	40.000000
+2172	genus	2157|28890|183925|2158|2159|2172	Archaea|Methanobacteriota|Methanobacteria|Methanobacteriales|Methanobacteriaceae|Methanobrevibacter	10.000000
+562	species	2|1224|1236|91347|543|561|562	Bacteria|Pseudomonadota|Gammaproteobacteria|Enterobacterales|Enterobacteriaceae|Escherichia|Escherichia coli	50.000000
+1280	species	2|1239|91061|1385|90964|1279|1280	Bacteria|Bacillota|Bacilli|Bacillales|Staphylococcaceae|Staphylococcus|Staphylococcus aureus	40.000000
+2173	species	2157|28890|183925|2158|2159|2172|2173	Archaea|Methanobacteriota|Methanobacteria|Methanobacteriales|Methanobacteriaceae|Methanobrevibacter|Methanobrevibacter smithii	10.000000

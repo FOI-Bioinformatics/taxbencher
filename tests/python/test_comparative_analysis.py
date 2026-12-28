@@ -60,3 +60,12 @@ def test_diff_status_and_min_abs_only_filters_written_table(comparer, tmp_path):
     # taxa 3 and 4 differ by < 1 percentage point: not written, but still counted in the returned table
     assert set(written["taxid"]) == {"1", "2"}
     assert len(diff) == 4
+
+
+def test_log2_ratio_is_observed_over_expected(comparer, tmp_path):
+    def table(*percentages):
+        return pd.DataFrame({"TAXID": ["1", "2"], "RANK": "species", "PERCENTAGE": percentages, "name": ["a", "b"]})
+
+    diff = comparer.perform_differential_abundance(table(25.0, 40.0), {"k2": table(50.0, 10.0)}, tmp_path / "diff.tsv")
+    assert dict(zip(diff["taxid"], diff["log2_ratio"])) == {"1": 1.0, "2": -2.0}
+    assert dict(zip(diff["taxid"], diff["abs_diff_pct"])) == {"1": 25.0, "2": -30.0}

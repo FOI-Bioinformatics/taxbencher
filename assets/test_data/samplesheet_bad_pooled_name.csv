@@ -1,0 +1,3 @@
+sample_id,label,classifier,variant,taxpasta_file
+sA,sA_kraken2,kraken2,dbA,assets/test_data/taxpasta/realistic_kraken2.tsv
+sB,sB_kraken2,kraken2_dbA,,assets/test_data/taxpasta/realistic_kraken2.tsv

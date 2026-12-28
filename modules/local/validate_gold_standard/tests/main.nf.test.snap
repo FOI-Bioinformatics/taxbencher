@@ -19,7 +19,7 @@
                     [
                         "VALIDATE_GOLD_STANDARD",
                         "validate_bioboxes",
-                        "2.0.0"
+                        "2.1.0"
                     ]
                 ],
                 "gold_standard": [
@@ -39,7 +39,7 @@
                     [
                         "VALIDATE_GOLD_STANDARD",
                         "validate_bioboxes",
-                        "2.0.0"
+                        "2.1.0"
                     ]
                 ]
             }
@@ -67,7 +67,7 @@
                     [
                         "VALIDATE_GOLD_STANDARD",
                         "validate_bioboxes",
-                        "2.0.0"
+                        "2.1.0"
                     ]
                 ]
             }

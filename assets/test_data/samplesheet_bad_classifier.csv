@@ -1,0 +1,2 @@
+sample_id,label,classifier,taxpasta_file,taxonomy_db
+test_sample,test_sample_kraken2,x$(id),assets/test_data/taxpasta/sample1_kraken2.tsv,NCBI

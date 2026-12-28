@@ -1,0 +1,4 @@
+sample_id,label,classifier,taxpasta_file,taxonomy_db
+sample_a,sample_a_kraken2,kraken2,assets/test_data/taxpasta/lineage_kraken2.tsv,NCBI
+sample_a,sample_a_centrifuge,centrifuge,assets/test_data/taxpasta/sample2_kraken2.tsv,NCBI
+sample_b,sample_b_kraken2,kraken2,assets/test_data/taxpasta/lineage_kraken2.tsv,NCBI

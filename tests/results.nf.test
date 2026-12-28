@@ -1,0 +1,130 @@
+nextflow_pipeline {
+
+    name "Test results of complete runs against known values"
+    script "../main.nf"
+    tag "pipeline"
+
+    // No snapshot of output files here, so that the values are also checked where the snapshots of
+    // default.nf.test cannot match (e.g. under emulation on arm64)
+
+    test("species metrics of the realistic profiles have the known values") {
+
+        when {
+            params {
+                outdir = "$outputDir"
+            }
+            config "../conf/test_realistic.config"
+        }
+
+        then {
+            assert workflow.success
+            // Calculated from the converted profiles and the gold standard without OPAL. Each profile has 18 species,
+            // 9 of them among the 10 of the gold standard. L1 norm error: sum of the absolute differences / 100.
+            def expected = [
+                test1_kraken2   : ['Completeness': 0.9, 'Purity': 0.5, 'L1 norm error': 0.497947],
+                test1_metaphlan : ['Completeness': 0.9, 'Purity': 0.5, 'L1 norm error': 0.500772],
+                test1_centrifuge: ['Completeness': 0.9, 'Purity': 0.5, 'L1 norm error': 0.494767]
+            ]
+            def results = path("$outputDir/opal/test1/results.tsv").readLines()
+            def deviating = expected.collectMany { tool, metrics ->
+                metrics.collect { metric, value -> [tool, metric, value, OpalResults.value(results, tool, 'species', metric)] }
+            }.findAll { row -> !(Math.abs(row[3] - row[2]) < 1e-5) }
+            assert deviating == []
+        }
+    }
+
+    test("opal_ranks sets the ranks of the OPAL ranking") {
+
+        when {
+            params {
+                outdir     = "$outputDir"
+                opal_ranks = 'phylum,genus'
+            }
+            config "../conf/test_realistic.config"
+        }
+
+        then {
+            assert workflow.success
+            // OPAL uses the range only for the ranking in its report; results.tsv has all ranks in any case
+            def report = path("$outputDir/opal/test1/results.html").text
+            assert report.contains('Taxonomic ranks scored: phylum, class, order, family, genus. ')
+        }
+    }
+
+    test("opal_normalize and opal_filter reach OPAL") {
+
+        when {
+            params {
+                outdir         = "$outputDir"
+                opal_normalize = true
+                opal_filter    = 0.02
+            }
+            config "../conf/test_realistic.config"
+        }
+
+        then {
+            assert workflow.success
+            // Calculated as above, without OPAL. The species of each profile sum to about 70 %; the normalisation rescales
+            // them to 100 %. The filter then removes the least abundant ones up to a sum of 0.02 %, which leaves 7, 8 and 7
+            // of 18 species, 7 of them correct. Without the two parameters: L1 about 0.5, completeness 0.9, purity 0.5.
+            def expected = [
+                test1_kraken2   : ['L1 norm error (unfiltered)': 0.796103, 'L1 norm error': 0.795997, 'Completeness': 0.7, 'Purity': 1.0],
+                test1_metaphlan : ['L1 norm error (unfiltered)': 0.795770, 'L1 norm error': 0.795693, 'Completeness': 0.7, 'Purity': 0.875],
+                test1_centrifuge: ['L1 norm error (unfiltered)': 0.796355, 'L1 norm error': 0.796258, 'Completeness': 0.7, 'Purity': 1.0]
+            ]
+            def results = path("$outputDir/opal/test1/results.tsv").readLines()
+            def deviating = expected.collectMany { tool, metrics ->
+                metrics.collect { metric, value -> [tool, metric, value, OpalResults.value(results, tool, 'species', metric)] }
+            }.findAll { row -> !(Math.abs(row[3] - row[2]) < 1e-5) }
+            assert deviating == []
+        }
+    }
+
+    test("include_unclassified lowers the abundances by the unclassified share") {
+
+        when {
+            params {
+                outdir               = "$outputDir"
+                include_unclassified = true
+            }
+            config "../conf/test.config"
+        }
+
+        then {
+            assert workflow.success
+            def sum = path("$outputDir/taxpasta_to_bioboxes/test_sample_kraken2.bioboxes").readLines()
+                .findAll { line -> !line.startsWith('@') }
+                .collect { line -> line.split('\t') }
+                .findAll { fields -> fields[1] == 'superkingdom' }
+                .collect { fields -> fields[4] as Double }
+                .sum()
+            // sample1_kraken2.tsv: 40570 classified reads and 15000 with taxid 0
+            assert Math.abs(sum - 100 * 40570 / 55570) < 1e-3
+        }
+    }
+
+    test("raw input is standardised with the normalised profiler name") {
+
+        when {
+            params {
+                outdir                     = "$outputDir"
+                input                      = "$projectDir/assets/test_data/samplesheet_raw_spelling.csv"
+                save_standardised_profiles = true
+            }
+            config "../conf/test_raw.config"
+        }
+
+        then {
+            assert workflow.success
+            // taxpasta does not accept the samplesheet spellings Kraken2 and MetaPhlAn4
+            def lines = { label -> path("$outputDir/taxpasta_standardise/${label}.taxpasta.tsv").readLines() }
+            assert lines('test_sample_kraken2')[0] == 'taxonomy_id\tcount'
+            assert lines('test_sample_metaphlan')[0] == 'taxonomy_id\tcount'
+            // Escherichia: 300 reads in the Kraken2 report; E. coli: 50 % in the MetaPhlAn profile, stored as percent x 1e6
+            assert lines('test_sample_kraken2').contains('561\t300')
+            assert lines('test_sample_metaphlan').contains('562\t50000000')
+            // pipeline versions.yml file, without the Nextflow version
+            assert snapshot(removeNextflowVersion("$outputDir/pipeline_info/taxbencher_software_mqc_versions.yml")).match()
+        }
+    }
+}

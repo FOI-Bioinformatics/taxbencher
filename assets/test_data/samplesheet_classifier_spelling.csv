@@ -1,0 +1,4 @@
+sample_id,label,classifier,taxpasta_file,taxonomy_db
+test_sample,test_sample_kraken2,Kraken2,assets/test_data/profiler_outputs/sample1_kraken2.kreport,NCBI
+test_sample,test_sample_metaphlan,MetaPhlAn4,assets/test_data/profiler_outputs/sample1_metaphlan.profile,NCBI
+test_sample,test_sample_custom,my-tool.v2,assets/test_data/taxpasta/sample1_kraken2.tsv,GTDB

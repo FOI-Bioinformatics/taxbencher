@@ -1,0 +1,5 @@
+sample_id,label,classifier,variant,taxpasta_file,taxonomy_db,count_column
+sA,sA_kraken2_tsv,kraken2,tsv,assets/test_data/taxpasta/multisample_kraken2.tsv,NCBI,sA_run1_db1.kraken2.kraken2.report
+sA,sA_kraken2_gz,kraken2,gz,assets/test_data/taxpasta/multisample_kraken2.tsv.gz,NCBI,sA_run1_db1.kraken2.kraken2.report
+sB,sB_kraken2_tsv,kraken2,tsv,assets/test_data/taxpasta/multisample_kraken2.tsv,NCBI,sB_run1_db1.kraken2.kraken2.report
+sB,sB_kraken2_gz,kraken2,gz,assets/test_data/taxpasta/multisample_kraken2.tsv.gz,NCBI,sB_run1_db1.kraken2.kraken2.report

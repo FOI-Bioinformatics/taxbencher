@@ -3,27 +3,56 @@
 Validate taxpasta TSV format.
 
 This script validates that a file conforms to the taxpasta standardized
-format requirements before being used in the taxbencher pipeline.
+format requirements before being used in the taxbencher pipeline. The table is
+read with the functions of taxpasta_to_bioboxes.py, so column names and rows are
+treated as in the conversion.
 
 Usage:
-    validate_taxpasta.py <input_file>
+    validate_taxpasta.py <input_file> [--count-column NAME] [--strict]
 
 Author: taxbencher pipeline
 """
 
 import argparse
+import logging
 import sys
 from pathlib import Path
 from typing import Dict, List, Tuple
 import pandas as pd
 
+# the shared reader lives next to this script in bin/
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from taxpasta_to_bioboxes import DEFAULT_COUNT_COLUMN, read_header, select_columns  # noqa: E402
 
-def validate_taxpasta(input_file: Path) -> Tuple[bool, List[str], Dict[str, any]]:
+
+def read_table(input_file: Path, count_column: str) -> Tuple[pd.DataFrame, List[str]]:
+    """Columns taxonomy_id and count of the table as text, and the errors of the shared reader."""
+    messages: List[str] = []
+
+    class Collector(logging.Handler):
+        def emit(self, record):
+            messages.append(record.getMessage())
+
+    logger, collector = logging.getLogger(), Collector(level=logging.ERROR)
+    logger.addHandler(collector)
+    try:
+        columns = select_columns(read_header(input_file), count_column, input_file)
+    except SystemExit:  # the reader logs an error and stops
+        return pd.DataFrame(), messages
+    finally:
+        logger.removeHandler(collector)
+    df = pd.read_csv(input_file, sep='\t', usecols=sorted(columns), index_col=False, dtype=str)
+    df.columns = [columns[position] for position in sorted(columns)]
+    return df[['taxonomy_id', 'count']].copy(), messages
+
+
+def validate_taxpasta(input_file: Path, count_column: str = DEFAULT_COUNT_COLUMN) -> Tuple[bool, List[str], Dict[str, any]]:
     """
     Validate taxpasta TSV format.
 
     Args:
         input_file: Path to taxpasta TSV file
+        count_column: Column with the counts of the sample
 
     Returns:
         Tuple of (is_valid, errors, statistics)
@@ -35,30 +64,14 @@ def validate_taxpasta(input_file: Path) -> Tuple[bool, List[str], Dict[str, any]
     if not input_file.exists():
         return False, [f"File not found: {input_file}"], {}
 
-    # Check file is readable
     try:
-        with open(input_file, 'r') as f:
-            f.readline()
-    except Exception as e:
-        return False, [f"Cannot read file: {e}"], {}
-
-    # Read file
-    try:
-        df = pd.read_csv(input_file, sep='\t')
-        stats['total_rows'] = len(df)
+        df, messages = read_table(input_file, count_column)
     except pd.errors.EmptyDataError:
         return False, ["File is empty"], {}
     except Exception as e:
         return False, [f"Cannot parse file as TSV: {e}"], {}
-
-    # Validate required columns
-    required_columns = ['taxonomy_id', 'count']
-    missing_columns = [col for col in required_columns if col not in df.columns]
-
-    if missing_columns:
-        errors.append(f"Missing required columns: {', '.join(missing_columns)}")
-        errors.append(f"Found columns: {', '.join(df.columns)}")
-        return False, errors, stats
+    if messages:
+        return False, messages, {}
 
     # Check taxonomy_id column
     stats['total_entries'] = len(df)
@@ -93,36 +106,29 @@ def validate_taxpasta(input_file: Path) -> Tuple[bool, List[str], Dict[str, any]
             stats['unclassified_rows'] = int((valid_taxids == 0).sum())
 
     # Check count column
-    # Check for missing counts
-    missing_count = df['count'].isna().sum()
-    if missing_count > 0:
-        errors.append(f"Found {missing_count} rows with missing count")
-        stats['missing_count'] = missing_count
+    # Empty cells are ignored by the pipeline: in tables of several samples, they stand for taxa of other samples
+    stats['empty_count_rows'] = int(df['count'].isna().sum())
 
     # Check counts are numeric
-    try:
-        df['count_numeric'] = pd.to_numeric(df['count'], errors='coerce')
-        invalid_count = df['count_numeric'].isna().sum()
-        if invalid_count > 0:
-            errors.append(f"Found {invalid_count} rows with invalid count (not numeric)")
-            stats['invalid_count'] = invalid_count
-            # Show examples
-            invalid_examples = df[df['count_numeric'].isna()]['count'].head(5).tolist()
-            errors.append(f"  Examples: {invalid_examples}")
-    except Exception as e:
-        errors.append(f"Error validating count: {e}")
+    df['count_numeric'] = pd.to_numeric(df['count'], errors='coerce')
+    invalid = df.loc[df['count_numeric'].isna() & df['count'].notna(), 'count']
+    if len(invalid) > 0:
+        errors.append(f"Found {len(invalid)} rows with invalid count (not numeric)")
+        stats['invalid_count'] = len(invalid)
+        # Show examples
+        errors.append(f"  Examples: {invalid.head(5).tolist()}")
 
     # Check for negative counts (taxpasta writes 0 for taxa with no directly assigned reads)
     if 'count_numeric' in df.columns:
         valid_counts = df['count_numeric'].dropna()
+        if (valid_counts > 0).sum() == 0:
+            errors.append("No row has a positive count; the profile is empty")
         if len(valid_counts) > 0:
             negative_count = (valid_counts < 0).sum()
             if negative_count > 0:
                 errors.append(f"Found {negative_count} rows with negative count")
                 stats['negative_count'] = negative_count
             stats['zero_count_rows'] = int((valid_counts == 0).sum())
-            if (valid_counts > 0).sum() == 0:
-                errors.append("No row has a positive count; the profile is empty")
 
             # Statistics on counts
             stats['total_reads'] = int(valid_counts.sum())
@@ -165,28 +171,33 @@ Examples:
   # Validate a taxpasta file
   validate_taxpasta.py sample1_kraken2.tsv
 
+  # Validate one sample of a table with one column per sample
+  validate_taxpasta.py --count-column sample1_run1_db1.kraken2.kraken2.report kraken2_db1.tsv
+
   # Validate multiple files
   for f in *.tsv; do validate_taxpasta.py "$f"; done
 
 Format requirements:
-  - Tab-separated values (TSV)
+  - Tab-separated values (TSV), may be gzipped (.gz)
   - Header row with column names
-  - Required columns: taxonomy_id, count
-  - taxonomy_id: positive integer (NCBI taxonomy ID)
-  - count: positive number (read count)
+  - Required columns: taxonomy_id, count (or the column given with --count-column)
+  - taxonomy_id: integer, 0 for unclassified
+  - count: number, not negative; empty cells are ignored
   - No duplicate taxonomy_id values
         '''
     )
     parser.add_argument('input_file', type=Path, help='Input taxpasta TSV file')
+    parser.add_argument('--count-column', default=DEFAULT_COUNT_COLUMN, metavar='NAME',
+                       help='Column with the counts of the sample, as count_column in the samplesheet (default: %(default)s)')
     parser.add_argument('--strict', action='store_true',
-                       help='Exit with error on any validation warning')
+                       help='Exit with status 1 if problems are found')
 
     args = parser.parse_args()
 
     print(f"Validating: {args.input_file}")
     print("-" * 60)
 
-    is_valid, errors, stats = validate_taxpasta(args.input_file)
+    is_valid, errors, stats = validate_taxpasta(args.input_file, args.count_column)
 
     # Print statistics
     if stats:

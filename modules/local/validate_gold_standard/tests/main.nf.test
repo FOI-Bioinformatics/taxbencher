@@ -15,6 +15,7 @@ nextflow_process {
                 """
                 input[0] = file('${projectDir}/assets/test_data/gold_standard_realistic.bioboxes', checkIfExists: true)
                 input[1] = ['test1']
+                input[2] = []
                 """
             }
         }
@@ -39,6 +40,7 @@ nextflow_process {
                 """
                 input[0] = file('${projectDir}/assets/test_data/gold_standard.bioboxes', checkIfExists: true)
                 input[1] = ['test_sample']
+                input[2] = []
                 """
             }
         }
@@ -47,6 +49,80 @@ nextflow_process {
             assertAll(
                 { assert process.success },
                 { assert snapshot(process.out).match() }
+            )
+        }
+
+    }
+
+    test("validate gold standard - file name with parentheses") {
+
+        when {
+            process {
+                """
+                def gold = file("\${workDir}/gold(1).bioboxes")
+                file('${projectDir}/assets/test_data/gold_standard_realistic.bioboxes', checkIfExists: true).copyTo(gold)
+                input[0] = gold
+                input[1] = ['test1']
+                input[2] = []
+                """
+            }
+        }
+
+        then {
+            assertAll(
+                { assert process.success },
+                { assert path(process.out.report.get(0)).fileName.toString() == 'gold_1__validation.txt' },
+                { assert !path(process.out.report.get(0)).parent.resolve('PWNED').exists() }
+            )
+        }
+
+    }
+
+    test("validate gold standard - shell commands in the file name are not executed") {
+
+        when {
+            process {
+                """
+                def gold = file("\${workDir}/a;id>PWNED;.bioboxes")
+                file('${projectDir}/assets/test_data/gold_standard_realistic.bioboxes', checkIfExists: true).copyTo(gold)
+                input[0] = gold
+                input[1] = ['test1']
+                input[2] = []
+                """
+            }
+        }
+
+        then {
+            assertAll(
+                { assert process.success },
+                { assert path(process.out.report.get(0)).fileName.toString() == 'a_id_PWNED__validation.txt' },
+                { assert !path(process.out.report.get(0)).parent.resolve('PWNED').exists() }
+            )
+        }
+
+    }
+
+    test("validate gold standard - shell commands in the file name are not executed - stub") {
+
+        options "-stub"
+
+        when {
+            process {
+                """
+                def gold = file("\${workDir}/a;id>PWNED;.bioboxes")
+                file('${projectDir}/assets/test_data/gold_standard_realistic.bioboxes', checkIfExists: true).copyTo(gold)
+                input[0] = gold
+                input[1] = ['test1']
+                input[2] = []
+                """
+            }
+        }
+
+        then {
+            assertAll(
+                { assert process.success },
+                { assert path(process.out.report.get(0)).fileName.toString() == 'a_id_PWNED__validation.txt' },
+                { assert !path(process.out.report.get(0)).parent.resolve('PWNED').exists() }
             )
         }
 
@@ -61,12 +137,16 @@ nextflow_process {
                 """
                 input[0] = file('${projectDir}/assets/test_data/gold_standard_realistic.bioboxes', checkIfExists: true)
                 input[1] = ['test1', 'not_in_gold_standard']
+                input[2] = []
                 """
             }
         }
 
         then {
-            assert process.failed
+            assertAll(
+                { assert process.failed },
+                { assert TaskOutput.commandError(process.stdout, process.stderr).contains('not_in_gold_standard') }
+            )
         }
 
     }
@@ -78,12 +158,137 @@ nextflow_process {
                 """
                 input[0] = file('${moduleDir}/testdata/invalid_rank_sums.bioboxes', checkIfExists: true)
                 input[1] = ['bad']
+                input[2] = []
                 """
             }
         }
 
         then {
-            assert process.failed
+            assertAll(
+                { assert process.failed },
+                { assert TaskOutput.commandError(process.stdout, process.stderr).contains('> 100%') }
+            )
+        }
+
+    }
+
+    test("validate gold standard - merged taxonomy ID should fail and name the current ID") {
+
+        when {
+            process {
+                """
+                def taxdump = file("\${workDir}/taxdump_merged")
+                taxdump.mkdirs()
+                taxdump.resolve('nodes.dmp').text = '562\\t|\\t561\\t|\\tspecies\\t|\\n'
+                taxdump.resolve('merged.dmp').text = '99999562\\t|\\t562\\t|\\n'
+                input[0] = file('${moduleDir}/testdata/merged_taxid.bioboxes', checkIfExists: true)
+                input[1] = ['merged']
+                input[2] = taxdump
+                """
+            }
+        }
+
+        then {
+            assertAll(
+                { assert process.failed },
+                { assert (process.stdout + process.stderr).join('\n').contains('99999562 -> 562') }
+            )
+        }
+
+    }
+
+    test("validate gold standard - entries only at strain rank should fail with the default OPAL ranks") {
+
+        when {
+            process {
+                """
+                input[0] = file('${moduleDir}/testdata/strain_only.bioboxes', checkIfExists: true)
+                input[1] = ['s']
+                input[2] = []
+                """
+            }
+        }
+
+        then {
+            assertAll(
+                { assert process.failed },
+                { assert (process.stdout + process.stderr).join('\n').contains('superkingdom,species (--opal_ranks)') }
+            )
+        }
+
+    }
+
+    test("validate gold standard - entries only at strain rank are valid with matching OPAL ranks") {
+
+        when {
+            params {
+                opal_ranks = 'species,strain'
+            }
+            process {
+                """
+                input[0] = file('${moduleDir}/testdata/strain_only.bioboxes', checkIfExists: true)
+                input[1] = ['s']
+                input[2] = []
+                """
+            }
+        }
+
+        then {
+            assert process.success
+        }
+
+    }
+
+    test("validate gold standard - exit status of the tool is kept") {
+
+        config "./unknown_option.config"
+
+        when {
+            process {
+                """
+                input[0] = file('${projectDir}/assets/test_data/gold_standard_realistic.bioboxes', checkIfExists: true)
+                input[1] = ['test1']
+                input[2] = []
+                """
+            }
+        }
+
+        then {
+            // the tool exits with 2 for an unknown option
+            // (process.exitStatus is the status of the run, not of the task)
+            assert (process.stdout + process.stderr).join('\n').contains('terminated with an error exit status (2)')
+        }
+
+    }
+
+    test("validate gold standard - valid file with taxdump") {
+
+        setup {
+            run("PREPARE_TAXDUMP") {
+                script "../../prepare_taxdump/main.nf"
+                process {
+                    """
+                    input[0] = file('${projectDir}/assets/test_data/taxonomy/taxdump.tar.gz', checkIfExists: true)
+                    """
+                }
+            }
+        }
+
+        when {
+            process {
+                """
+                input[0] = file('${projectDir}/assets/test_data/gold_standard_realistic.bioboxes', checkIfExists: true)
+                input[1] = ['test1']
+                input[2] = PREPARE_TAXDUMP.out.taxdump
+                """
+            }
+        }
+
+        then {
+            assertAll(
+                { assert process.success },
+                { assert !path(process.out.report.get(0)).text.contains('taxonomy ID(s)') }
+            )
         }
 
     }
