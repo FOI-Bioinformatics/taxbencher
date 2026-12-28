@@ -28,6 +28,9 @@
 7. Summarise and rank classifiers across samples ([`BENCHMARK_SUMMARY`](modules/local/benchmark_summary/))
 8. Aggregate results ([`MultiQC`](http://multiqc.info/))
 
+> [!WARNING]
+> Do not use results from v1.2.0 or earlier. These versions wrote invalid CAMI profiles, and the metrics calculated from them are not reliable. Repeat such runs with a current version; see the [audit of October 2026](docs/reports/audit-2026-10.md).
+
 ## Usage
 
 > [!NOTE]
