@@ -32,7 +32,7 @@
                     "validate_bioboxes": "2.1.0"
                 },
                 "Workflow": {
-                    "FOI-Bioinformatics/taxbencher": "v1.6.0dev"
+                    "FOI-Bioinformatics/taxbencher": "v1.6.0"
                 }
             }
         ],

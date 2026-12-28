@@ -246,7 +246,7 @@ See [helper scripts](docs/usage.md#helper-scripts) and [docs/raw-inputs.md](docs
 **Latest Assessment** (December 2026, see [docs/reports/audit-2026-12.md](docs/reports/audit-2026-12.md)):
 the audit found cases that could change conclusions without an error (outdated taxonomy IDs in the gold standard,
 viruses with current NCBI taxdumps, ranking over different samples, several databases of one classifier) and shell
-commands in samplesheet values. These are fixed in 1.6.0dev; the report lists what remains open.
+commands in samplesheet values. These are fixed in 1.6.0; the report lists what remains open.
 
 **Innovative Patterns**:
 
