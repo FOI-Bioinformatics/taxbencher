@@ -19,6 +19,8 @@ nextflow_pipeline {
             assertAll(
                 { assert species.collect { row -> row.classifier }.toSet() == ['kraken2_dbA', 'kraken2_dbB', 'metaphlan'] as Set },
                 { assert species.every { row -> row.n_samples == '2' } },
+                // the log file, since Nextflow does not always print warnings to stdout
+                { assert path("$outputDir/../meta/nextflow.log").text.contains("The gold standard has 2 warning(s)") },
                 // pipeline versions.yml file, without the Nextflow version
                 { assert snapshot(removeNextflowVersion("$outputDir/pipeline_info/taxbencher_software_mqc_versions.yml")).match() }
             )

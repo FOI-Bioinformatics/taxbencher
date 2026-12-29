@@ -34,7 +34,7 @@ results/
 <summary>Output files</summary>
 
 - `validation/`
-  - `<gold_standard>_validation.txt` - Report of `validate_bioboxes.py --strict`: headers, per-sample and per-rank abundance sums, warnings
+  - `<gold_standard>_validation.txt` - Report of `validate_bioboxes.py --strict`: headers, per-sample and per-rank abundance sums, warnings. The first five warnings are also shown in the run log
 
 </details>
 

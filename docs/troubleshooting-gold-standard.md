@@ -113,8 +113,8 @@ python3 bin/fix_gold_standard.py -i gold_standard.bioboxes \
 Check its messages before using the result: rows with unknown taxonomy IDs are dropped, as are rows whose current
 taxon has no node at the stated rank (for example a strain that was merged into its species).
 
-Taxonomy IDs that are not in the taxdump (deleted, or newer than the taxdump) only give a warning in
-`validation/<gold_standard>_validation.txt`. Such taxa cannot be matched by predictions converted with the same
+Taxonomy IDs that are not in the taxdump (deleted, or newer than the taxdump) only give a warning, in the run
+log and in `validation/<gold_standard>_validation.txt`. Such taxa cannot be matched by predictions converted with the same
 taxdump. To run the check outside the pipeline, extract the archive first:
 
 ```bash

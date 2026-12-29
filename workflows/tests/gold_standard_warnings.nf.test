@@ -1,0 +1,54 @@
+nextflow_function {
+
+    name "Test log message for gold standard warnings"
+    script "../taxbencher.nf"
+    function "goldStandardWarnings"
+    tag "pipeline"
+
+    test("shows the first warnings and the number of all warnings") {
+
+        when {
+            function {
+                """
+                def report = file("$outputDir/gold_validation.txt")
+                report.parent.mkdirs()
+                def lines = (1..50).collect { n -> "  ! warning number " + n + ";" }
+                report.setText((['Statistics:', '  sample s1: 3 rows', '', 'Warnings:'] + lines + ['  ... 14 more warnings', '', 'VALID']).join('\\n'), 'UTF-8')
+                input[0] = report
+                """
+            }
+        }
+
+        then {
+            assert function.success
+            def message = function.result
+            assertAll(
+                { assert message.contains('64 warning(s)') },
+                { assert message.contains('warning number 1;') },
+                { assert message.contains('warning number 5;') },
+                { assert !message.contains('warning number 6;') },
+                { assert message.contains('59 more') },
+                { assert message.contains('validation/gold_validation.txt') }
+            )
+        }
+    }
+
+    test("returns nothing for a report without warnings") {
+
+        when {
+            function {
+                """
+                def report = file("$outputDir/gold_validation.txt")
+                report.parent.mkdirs()
+                report.text = 'Statistics:\\n  sample s1: 3 rows\\n\\nVALID'
+                input[0] = report
+                """
+            }
+        }
+
+        then {
+            assert function.success
+            assert function.result == null
+        }
+    }
+}
