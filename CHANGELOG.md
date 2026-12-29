@@ -3,6 +3,12 @@
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/)
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## v1.7.0dev - unreleased
+
+### Changed
+
+- Version bumped to 1.7.0dev after the 1.6.0 release.
+
 ## v1.6.0 - 2026-12-28
 
 Corrects errors that could change benchmark results without a message: outdated taxonomy IDs in the gold standard,
