@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - Version bumped to 1.7.0dev after the 1.6.0 release.
+- nf-core template updated to 4.2.2. Its only functional change is version 3 of the action that installs Apptainer in CI.
 - Warnings about a valid gold standard are shown in the run log (the first five and the total number). Previously they
   were only written to `validation/<gold_standard>_validation.txt`.
 
