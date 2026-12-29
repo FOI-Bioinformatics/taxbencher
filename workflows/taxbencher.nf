@@ -61,6 +61,24 @@ def readColumns(input_file) {
 }
 
 //
+// Log message with the first warnings in the report of bin/validate_bioboxes.py, or null if it has none.
+// The script lists the most important warnings first, as '  ! <text>', and at most 50 of them.
+//
+def goldStandardWarnings(report) {
+    def lines = report.getText('UTF-8').readLines()
+    def listed = lines.findAll { line -> line.startsWith('  ! ') }.collect { line -> line.substring(4) }
+    if (!listed) {
+        return null
+    }
+    def omitted = lines.collect { line -> (line =~ /^  \.\.\. (\d+) more warnings$/) }.findAll { match -> match.find() }.collect { match -> match.group(1).toInteger() }
+    def total = listed.size() + (omitted ? omitted[0] : 0)
+    def shown = listed.take(5)
+    def rest = total > shown.size() ? "\n  ... and ${total - shown.size()} more" : ''
+    return "[TAXBENCHER] The gold standard has ${total} warning(s); see validation/${report.name} in the output directory:\n" +
+        shown.collect { text -> "  - ${text}" }.join('\n') + rest
+}
+
+//
 // Decide from the name and the columns (readColumns) of an input file
 //   standardised: whether it already is a taxpasta standardised profile. A .tsv/.txt file with a
 //                 'taxonomy_id' column and the count column of this sample (meta.count_column, or 'count')
@@ -199,6 +217,13 @@ workflow TAXBENCHER {
     def ch_sample_ids = ch_input.map { meta, _file -> meta.sample_id }.unique().collect()
     VALIDATE_GOLD_STANDARD(ch_gold_standard, ch_sample_ids, ch_taxonomy)
     def ch_gold_standard_validated = VALIDATE_GOLD_STANDARD.out.gold_standard
+    VALIDATE_GOLD_STANDARD.out.report
+        .subscribe { report ->
+            def message = goldStandardWarnings(report)
+            if (message) {
+                log.warn message
+            }
+        }
 
     //
     // BRANCH: Separate inputs that need standardisation from those that don't
